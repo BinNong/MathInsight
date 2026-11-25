@@ -19,7 +19,8 @@ const SceneWithLiveText: React.FC<{ scene: Scene; script: VideoScript }> = ({ sc
     .map((w) => w.text)
   return (
     <SceneView scene={scene} branch={script.branch} category={script.category}
-      visualTheme={script.visualTheme} liveLines={liveLines} activeWords={activeWords} />
+      visualTheme={script.visualTheme} liveLines={liveLines} activeWords={activeWords}
+      globalTime={t} script={script} />
   )
 }
 

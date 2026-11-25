@@ -13,8 +13,10 @@ export const StarBall: React.FC<{
   uid: string
   /** 镜头感强度：1 = 正常，>1 = 更夸张的辉光/星芒 */
   drama?: number
-}> = ({ x, y, r, frame, kind = 'red-dwarf', vr = 0, uid, drama = 1 }) => {
-  const t = frame / 30
+  /** 全局时间（秒）：给出后自转/耀斑相位用全局时间，保证跨场景连续不跳 */
+  globalTime?: number
+}> = ({ x, y, r, frame, kind = 'red-dwarf', vr = 0, uid, drama = 1, globalTime }) => {
+  const t = globalTime ?? frame / 30
   const spin = (t * 34) % 100
   const D = drama
 

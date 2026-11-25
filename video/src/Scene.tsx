@@ -371,10 +371,149 @@ function OscillatorSync({ frame, accent }: { frame: number; accent: string }) {
   )
 }
 
+/**
+ * 连续镜头：同一颗红矮星始终在画面右侧，从特写缓缓拉远，
+ * 依次经历「静止 → 径向摆动 → 摆动轨迹化作波形 → 波形上拟合曲线」。
+ * 三个天文场景共用它，星球的身份/位置/自转/动作由全局时间统一驱动，
+ * 观众不需要在每次场景切换时重新认识画面。
+ */
+function ContinuityScene({ globalTime, stage, T }: {
+  globalTime: number; stage: 'intro' | 'orbit' | 'wavefit'; T: typeof theme
+}) {
+  // 以全片 73s 为镜头起点（三合星专属区间），所有相位用绝对时间，跨场景不重置
+  const T0 = 73.1
+  const u = Math.max(0, globalTime - T0)
+  const spinTime = globalTime // 自转用全局时间
+
+  // 星球：从特写 r=150 平滑拉到 r=88；位置固定在右侧
+  const zoomP = clamp01((u - 3) / 11)
+  const starR = 150 - zoomP * 62
+  const starX = 780 - zoomP * 80
+  const starY = 196
+
+  // 径向摆动：从 u=8s 起逐渐增强（耦合感），星体沿视线（水平）前后摆
+  const swing = clamp01((u - 4) / 5)
+  const omega = 1.5
+  const swingX = Math.sin(omega * u) * swing * 34
+  const vr = Math.cos(omega * u) * swing // 速度与位移差 90°
+
+  // 波形坐标：星球正下方，宽度随阶段展开
+  const waveX0 = 270, waveW = 700, waveY = 372, waveH = 38
+  const waveP = clamp01((u - 5) / 7)
+  const steps = Math.max(2, Math.floor(waveP * 100))
+  const wavePts = Array.from({ length: steps }, (_, i) => {
+    const tt = (i / 99) * 8
+    return `${waveX0 + (tt / 8) * waveW},${waveY - Math.sin(omega * tt) * waveH}`
+  }).join(' ')
+
+  // 拟合阶段：观测散点 + 拟合曲线
+  const fitP = clamp01((u - 14) / 5)
+  const obs = Array.from({ length: 22 }, (_, i) => {
+    const x = waveX0 + (i / 21) * waveW
+    const jitter = Math.sin(i * 91.7) * 11
+    return { x, y: waveY - Math.sin((i / 21) * 8 * omega) * waveH + jitter, i }
+  })
+  const fitSteps = Math.max(2, Math.floor(fitP * 100))
+  const fitPts = Array.from({ length: fitSteps }, (_, i) => {
+    const x = waveX0 + (i / 99) * waveW
+    return `${x},${waveY - Math.sin((i / 99) * 8 * omega) * waveH}`
+  }).join(' ')
+
+  // 当前速度点在波形上的位置
+  const curX = waveX0 + ((u % 8) / 8) * waveW
+  const curY = waveY - Math.sin(omega * (u % 8)) * waveH
+
+  return (
+    <div style={{ position: 'relative', width: 1140, height: 500 }}>
+      {/* 星云辉光铺底（CSS 渐变，不被 viewBox 裁切） */}
+      <div style={{ position: 'absolute', inset: -20,
+        background: `radial-gradient(ellipse 38% 58% at 70% 40%, ${T.accent}44, transparent 70%)`,
+        pointerEvents: 'none' }} />
+      <svg width={1140} height={500}>
+        <defs>
+          <linearGradient id="cont-spectrum" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#7A3BFF" /><stop offset="22%" stopColor="#3B82F6" />
+            <stop offset="48%" stopColor="#5FD3C8" /><stop offset="62%" stopColor="#E9D46A" />
+            <stop offset="82%" stopColor="#E8794A" /><stop offset="100%" stopColor="#C93B3B" />
+          </linearGradient>
+        </defs>
+
+        {/* 远景伴星：始终在同一位置，身份延续 */}
+        <g opacity={0.55 + zoomP * 0.3}>
+          <StarBall x={170} y={150} r={42} frame={0} globalTime={spinTime}
+            kind="white-dwarf" uid="cont-companion" drama={1.4} />
+          <text x={170} y={212} textAnchor="middle" fontSize={13} fill={T.blue} fontFamily={T.fontSans}>
+            看不见的伴星
+          </text>
+        </g>
+
+        {/* 引力连线：从伴星拉到主星，随主星摆动而更新端点 */}
+        <line x1={212} y1={150} x2={starX + swingX - starR * 0.7} y2={starY}
+          stroke={T.blue} strokeWidth={1.2} strokeDasharray="3 9" opacity={0.45} />
+
+        {/* 主星：始终同一颗，位置/大小连续，自转用全局时间 */}
+        <StarBall x={starX + swingX} y={starY} r={starR} frame={0} globalTime={spinTime}
+          kind="red-dwarf" vr={vr} uid="cont-main" drama={1.3} />
+
+        {/* 摆动标记：从星球指向波形的引导线，建立"波形=这颗星的速度"的因果 */}
+        {waveP > 0 && (
+          <>
+            <line x1={starX + swingX} y1={starY + starR} x2={curX} y2={curY}
+              stroke={T.gold} strokeWidth={1} strokeDasharray="2 6" opacity={0.42 * waveP} />
+            <text x={starX - 150} y={waveY - 60} fontSize={13} fill={T.gold} fontFamily={T.fontSans}>
+              它的速度 →
+            </text>
+          </>
+        )}
+
+        {/* 光谱条：多普勒红蓝移 */}
+        {waveP > 0 && (
+          <>
+            <rect x={waveX0} y={waveY - waveH - 78} width={waveW} height={14} rx={3}
+              fill="url(#cont-spectrum)" opacity={0.8 * waveP} />
+            {[0.2, 0.45, 0.7, 0.88].map((p, i) => (
+              <line key={i} x1={waveX0 + p * waveW + vr * 22} y1={waveY - waveH - 78}
+                x2={waveX0 + p * waveW + vr * 22} y2={waveY - waveH - 64}
+                stroke="#0B1020" strokeWidth={2.5} opacity={0.7 * waveP} />
+            ))}
+            <text x={waveX0} y={waveY - waveH - 92} fontSize={12} fill={T.inkSoft} fontFamily={T.fontSans}>
+              光谱 {vr > 0.2 ? '← 蓝移' : vr < -0.2 ? '红移 →' : ''}
+            </text>
+          </>
+        )}
+
+        {/* 波形：由星球摆动实时"画"出 */}
+        {waveP > 0 && (
+          <>
+            <line x1={waveX0} y1={waveY} x2={waveX0 + waveW} y2={waveY}
+              stroke={T.line} strokeWidth={1} />
+            <polyline points={wavePts} fill="none" stroke={T.gold} strokeWidth={2.6}
+              strokeLinecap="round" opacity={0.9} />
+            <circle cx={curX} cy={curY} r={5} fill={T.accent}
+              style={{ filter: `drop-shadow(0 0 7px ${T.accent})` }} />
+          </>
+        )}
+
+        {/* 拟合阶段：观测点逐个落下，拟合曲线在其上生长 */}
+        {fitP > 0 && obs.filter((o) => o.i / 22 <= fitP).map((o) => (
+          <circle key={o.i} cx={o.x} cy={o.y} r={4} fill={T.accent} opacity={0.75} />
+        ))}
+        {fitP > 0 && <polyline points={fitPts} fill="none" stroke="#7FE3C8" strokeWidth={2}
+          strokeDasharray="5 4" opacity={fitP} />}
+        <text x={waveX0 + waveW + 4} y={waveY + 40} textAnchor="end" fontSize={12}
+          fill={T.inkSoft} fontFamily={T.fontSans}>
+          {fitP > 0 ? '观测点 + 拟合曲线' : 'v(t)'}
+        </text>
+      </svg>
+    </div>
+  )
+}
+
 /** 单场景渲染（增强版） */
-export function SceneView({ scene, branch, category, liveLines, activeWords, visualTheme }: {
+export function SceneView({ scene, branch, category, liveLines, activeWords, visualTheme, globalTime, script }: {
   scene: SceneData; branch: string; category: string; liveLines?: string[];
-  activeWords?: string[]; visualTheme?: 'paper' | 'space'
+  activeWords?: string[]; visualTheme?: 'paper' | 'space';
+  globalTime?: number; script?: import('./types').VideoScript
 }) {
   const frame = useCurrentFrame()
   const enter = useEnter(frame)
@@ -569,79 +708,16 @@ export function SceneView({ scene, branch, category, liveLines, activeWords, vis
           </>
         )}
 
-        {/* 天文开场镜头：巨大星球占据画面 + 镜头推近 + 透镜光晕 */}
-        {scene.kind === 'cosmic-intro' && (
+        {/* ===== 连续镜头：同一颗星球贯穿三段，身份/位置/自转/动作连续 ===== */}
+        {(scene.kind === 'cosmic-intro' || scene.kind === 'orbit' || scene.kind === 'wavefit') && (
           <>
-            <div style={{ position: 'relative', height: 400, overflow: 'visible', marginTop: -34 }}>
-              {/* 大范围星云辉光：CSS 渐变铺满，不受 SVG viewBox 裁切 */}
-              <div style={{
-                position: 'absolute', inset: -40,
-                background: `radial-gradient(ellipse 46% 72% at 74% 48%, ${T.accent}4D 0%, ${T.accent}18 38%, transparent 72%),
-                             radial-gradient(ellipse 30% 60% at 20% 34%, ${T.blue}33 0%, transparent 70%)`,
-                pointerEvents: 'none',
-              }} />
-              <svg width={1140} height={400}
-                style={{ position: 'absolute', inset: 0,
-                  transform: `scale(${1 + clamp01(frame / 90) * 0.16})`,
-                  transformOrigin: '72% 48%' }}>
-                {/* 浓密星场 */}
-                {Array.from({ length: 46 }, (_, i) => {
-                  const px = (keyedRandom('intro-stars', `${i}:x`) * 1140)
-                  const py = (keyedRandom('intro-stars', `${i}:y`) * 340)
-                  const tw = 0.3 + Math.abs(Math.sin(t * 1.4 + i * 0.8)) * 0.5
-                  return <circle key={i} cx={px} cy={py}
-                    r={0.7 + keyedRandom('intro-stars', `${i}:r`) * 1.4}
-                    fill="#FFFFFF" opacity={tw} />
-                })}
-                {/* 引力涟漪：从质心扩散的同心圆 */}
-                {[0, 1, 2].map((i) => {
-                  const p = ((t * 0.35 + i / 3) % 1)
-                  return <circle key={`r${i}`} cx={470} cy={190} r={40 + p * 300}
-                    fill="none" stroke={T.blue} strokeWidth={1} opacity={(1 - p) * 0.25} />
-                })}
-                {/* 主星：巨大的红矮星，日冕喷发 */}
-                <g transform={`translate(0 ${(1 - clamp01(frame / 36)) * 80})`}>
-                  <StarBall x={790} y={190} r={178} frame={frame}
-                    kind="red-dwarf" uid="intro-main" drama={1.35} />
-                </g>
-                {/* 远处白矮星：十字星芒 */}
-                <g opacity={0.88}>
-                  <StarBall x={248} y={118} r={54} frame={frame}
-                    kind="white-dwarf" uid="intro-comp" drama={1.5} />
-                </g>
-                {/* 引力连线 */}
-                <line x1={305} y1={128} x2={612} y2={180}
-                  stroke={T.blue} strokeWidth={1.2} strokeDasharray="3 9" opacity={0.5} />
-                <text x={300} y={100} fontSize={14} fill={T.blue} fontFamily={T.fontSans}>看不见的伴星</text>
-                {/* 透镜光晕：从主星中心横向拉出的光带 */}
-                <rect x={560} y={188} width={580} height={2} fill={T.accent} opacity={0.18}
-                  style={{ filter: 'blur(1px)' }} />
-              </svg>
-            </div>
-            <div style={{ fontFamily: T.fontSerif, fontSize: 44, fontWeight: 700,
-              color: T.ink, textAlign: 'center', letterSpacing: 1 }}>
+            <div style={{ fontFamily: T.fontSerif, fontSize: 36, fontWeight: 600, color: T.ink,
+              marginTop: 16, marginBottom: 2, letterSpacing: 1 }}>
               {scene.title}
             </div>
-          </>
-        )}
-
-        {/* 天文专属：双星轨道 + 径向速度实时描绘 */}
-        {scene.kind === 'orbit' && (
-          <>
-            <div style={{ fontFamily: T.fontSerif, fontSize: 40, fontWeight: 600, color: T.ink, marginBottom: 4 }}>
-              {scene.title}
-            </div>
-            <OrbitScene frame={frame} T={T} />
-          </>
-        )}
-
-        {/* 天文专属：从噪声观测里拟合出正弦波 */}
-        {scene.kind === 'wavefit' && (
-          <>
-            <div style={{ fontFamily: T.fontSerif, fontSize: 40, fontWeight: 600, color: T.ink }}>
-              {scene.title}
-            </div>
-            <WaveFitScene frame={frame} T={T} />
+            <ContinuityScene globalTime={globalTime ?? scene.start + frame / 30}
+              stage={scene.kind === 'cosmic-intro' ? 'intro' : scene.kind === 'orbit' ? 'orbit' : 'wavefit'}
+              T={T} />
           </>
         )}
 
