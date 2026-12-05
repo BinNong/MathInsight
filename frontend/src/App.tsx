@@ -4,6 +4,7 @@ import LoadingState from './components/LoadingState'
 import AppErrorBoundary from './components/AppErrorBoundary'
 import RouteState from './components/RouteState'
 import UserBadge from './components/UserBadge'
+import CommandPalette from './components/CommandPalette'
 import { getModuleByPath, getSubjectById } from './data/subjects'
 import { useLearningProgress } from './hooks/useLearningProgress'
 import { useAuthStore } from './stores/authStore'
@@ -131,6 +132,7 @@ function AppRoutes() {
     <div className="app-container">
       <RouteEffects />
       {!isAuthPage && <UserBadge />}
+      {!isAuthPage && <CommandPalette />}
       <AppErrorBoundary key={location.pathname}>
         <Suspense fallback={<LoadingState text="页面加载中..." />}>
           <Routes location={location}>

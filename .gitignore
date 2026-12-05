@@ -72,6 +72,7 @@ backend/data/
 
 # WorkBuddy 工作记忆（非项目源码）
 .workbuddy/
+.workbuddy-ai/
 
 # Claude Code
 .claude/

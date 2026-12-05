@@ -7,6 +7,8 @@ export interface Subject {
   name: string
   englishName: string
   formula: string
+  /** KaTeX 公式：首页与学科页的公式排版用 */
+  formulaTex: string
   description: string
   concept: string
   color: string
@@ -32,6 +34,7 @@ export const SUBJECTS: readonly Subject[] = [
     name: '微积分',
     englishName: 'Calculus',
     formula: 'd/dx ∫ₐˣ f(t) dt = f(x)',
+    formulaTex: '\\frac{d}{dx}\\int_a^x f(t)\\,dt = f(x)',
     description: '探索极限、导数与积分，在动态图像中理解变化与累积。',
     concept:
       '从一点附近的局部行为出发，逐步走向切线逼近、黎曼和、多元曲面与向量场。每个实验都可以直接调整参数，让公式背后的几何意义变得可见。',
@@ -44,11 +47,12 @@ export const SUBJECTS: readonly Subject[] = [
     name: '线性代数',
     englishName: 'Linear Algebra',
     formula: 'Av = λv',
+    formulaTex: 'A\\mathbf{v} = \\lambda\\mathbf{v}',
     description: '把矩阵看作空间变换，直观理解特征向量与几何结构。',
     concept:
       '矩阵不只是数字表格，更是对空间的重新组织。观察网格、单位圆与向量在变换中的变化，建立计算与几何直觉之间的联系。',
-    color: '#2f5d62',
-    gradient: 'linear-gradient(135deg, #2f5d62 0%, #24494d 100%)',
+    color: '#2b5f82',
+    gradient: 'linear-gradient(135deg, #2b5f82 0%, #22496a 100%)',
     icon: 'λ',
   },
   {
@@ -56,11 +60,12 @@ export const SUBJECTS: readonly Subject[] = [
     name: '概率论与数理统计',
     englishName: 'Probability & Statistics',
     formula: 'E[X] = ∫₋∞⁺∞ x f(x) dx',
+    formulaTex: '\\mathbb{E}[X] = \\int_{-\\infty}^{\\infty} x\\,f(x)\\,dx',
     description: '用随机试验观察规律，从样本数据走向分布与统计推断。',
     concept:
       '通过可重复的蒙特卡洛模拟，观察样本均值如何收敛、样本均值分布如何趋近正态，并比较常见概率分布的形状与参数。',
-    color: '#8a6d3b',
-    gradient: 'linear-gradient(135deg, #8a6d3b 0%, #70572e 100%)',
+    color: '#a8791f',
+    gradient: 'linear-gradient(135deg, #a8791f 0%, #8a6218 100%)',
     icon: 'P',
   },
 ]

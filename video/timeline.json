@@ -1,5 +1,5 @@
 {
-  "DUR": 128.528,
+  "DUR": 152.088,
   "BPM": 92,
   "cues": [
     {
@@ -7,39 +7,31 @@
       "kind": "hook"
     },
     {
-      "t": 11.313,
+      "t": 15.705,
       "kind": "story"
     },
     {
-      "t": 30.3,
+      "t": 69.054,
       "kind": "formula"
     },
     {
-      "t": 37.293,
+      "t": 79.312,
       "kind": "steps"
     },
     {
-      "t": 73.129,
-      "kind": "cosmic-intro"
+      "t": 113.18,
+      "kind": "diffraction"
     },
     {
-      "t": 78.09,
-      "kind": "orbit"
-    },
-    {
-      "t": 89.427,
-      "kind": "wavefit"
-    },
-    {
-      "t": 98.509,
+      "t": 124.613,
       "kind": "insight"
     },
     {
-      "t": 111.382,
+      "t": 135.495,
       "kind": "question"
     },
     {
-      "t": 125.559,
+      "t": 149.12,
       "kind": "end"
     }
   ]

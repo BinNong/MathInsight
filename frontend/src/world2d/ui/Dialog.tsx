@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useWorld2DStore } from '../store'
+import { useBackLayer, BACK_PRIORITY } from './back'
 import { getWorld } from '../data/world'
 import { getInterior } from '../data/interiors'
 import { getDungeon } from '../data/dungeon'
@@ -87,10 +88,13 @@ export default function Dialog() {
     return () => clearInterval(id)
   }, [npc, line, done])
 
+  // ESC = 返回上一步（关闭对话，回到小镇原地）
+  useBackLayer(!!npcId, BACK_PRIORITY.dialog, () => setDialogNpc(null))
+
   useEffect(() => {
     if (!npcId) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') setDialogNpc(null)
+      if (e.code === 'Escape') return // 交给全局「返回上一步」
       if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') advance()
     }
     window.addEventListener('keydown', onKey)

@@ -7,7 +7,7 @@
 }
 
 :where(a, button, [role='button'], input, select, textarea, [tabindex]):focus-visible {
-  outline: 3px solid rgba(79, 70, 229, 0.42);
+  outline: 3px solid rgba(156, 59, 46, 0.32);
   outline-offset: 3px;
 }
 
@@ -32,12 +32,15 @@
 
 .detail-quick-nav a {
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   color: var(--text-secondary);
   font-size: 0.8125rem;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
 }
 
 .detail-quick-nav a:hover {
@@ -97,7 +100,7 @@
 }
 
 .visualization-workspace.no-info {
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
 }
 
 .responsive-two-column {
@@ -244,11 +247,12 @@
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 2px;
+  gap: 3px;
+  padding: 3px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.94);
+  border-radius: var(--radius-pill);
+  background: rgba(251, 250, 245, 0.94);
+  box-shadow: 0 2px 8px rgba(28, 26, 23, 0.08);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;
@@ -263,8 +267,8 @@
 .plot-export button {
   border: 0;
   background: transparent;
-  padding: 2px 7px;
-  border-radius: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
   color: var(--text-muted);
   font-family: inherit;
   font-size: 0.6875rem;

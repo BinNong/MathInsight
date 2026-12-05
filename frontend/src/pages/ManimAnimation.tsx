@@ -3,7 +3,7 @@ import PageHeader from '../components/PageHeader'
 import ControlPanel from '../components/ControlPanel'
 import VisualizationCard from '../components/VisualizationCard'
 import LoadingState from '../components/LoadingState'
-import ErrorState from '../components/ErrorState'
+import ManimErrorNotice from '../components/ManimErrorNotice'
 import VisualizationWorkspace from '../components/VisualizationWorkspace'
 import CollapsibleSection from '../components/CollapsibleSection'
 import { useManimTask } from '../hooks/useManimTask'
@@ -35,6 +35,7 @@ export default function ManimAnimation() {
     cancelTask,
     reset,
     fetchCodeLog,
+    verifyResult,
   } = useManimTask()
 
   useEffect(() => {
@@ -208,7 +209,8 @@ export default function ManimAnimation() {
               </button>
             )}
 
-            {error && !isRunning && <ErrorState message={error} />}
+            {/* 失败提示：只给「发生了什么 + 怎么办」，原始报错折叠在技术细节里 */}
+            {error && !isRunning && <ManimErrorNotice error={error} />}
           </ControlPanel>
         }
         visualization={
@@ -253,6 +255,7 @@ export default function ManimAnimation() {
                   <video
                     controls
                     src={videoUrl}
+                    onError={() => void verifyResult()}
                     style={{
                       width: '100%',
                       maxWidth: '720px',
@@ -280,6 +283,21 @@ export default function ManimAnimation() {
                       字幕由 AI 自动生成，时间轴已按动画时长校准
                     </p>
                   )}
+                </div>
+              </VisualizationCard>
+            )}
+
+            {task?.status === 'FAILED' && !isRunning && (
+              <VisualizationCard title="这次没能生成动画">
+                <div style={{ padding: 'var(--space-5)' }}>
+                  <ManimErrorNotice error={error || task.error || task.stage_message} />
+                  <button
+                    className="btn btn-secondary"
+                    style={{ marginTop: 'var(--space-4)' }}
+                    onClick={reset}
+                  >
+                    重新开始
+                  </button>
                 </div>
               </VisualizationCard>
             )}
@@ -429,16 +447,16 @@ export default function ManimAnimation() {
             )}
 
             {isTerminal && renderLog && (
-              <CollapsibleSection title="渲染日志" defaultExpanded={true} variant="warning">
+              <CollapsibleSection title="渲染日志（技术细节）" defaultExpanded={false} variant="default">
                 <pre
                   style={{
-                    background: 'var(--color-surface)',
+                    background: 'var(--paper)',
                     padding: 'var(--space-4)',
                     borderRadius: 'var(--radius-md)',
                     overflow: 'auto',
                     maxHeight: '400px',
-                    fontSize: '0.85rem',
-                    color: 'var(--color-error)',
+                    fontSize: '0.8rem',
+                    color: 'var(--text-secondary)',
                   }}
                 >
                   <code>{renderLog}</code>

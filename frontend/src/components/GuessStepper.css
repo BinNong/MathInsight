@@ -3,7 +3,7 @@
   margin-top: var(--space-2);
   padding: var(--space-3);
   border: 1px dashed var(--primary);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--primary-subtle);
 }
 
@@ -35,7 +35,7 @@
 .guess-row button {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--primary);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--primary);
   color: #fffaf0;
   font-family: var(--font-serif);

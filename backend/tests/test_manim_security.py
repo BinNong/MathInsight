@@ -132,3 +132,40 @@ class GeneratedScene(Scene):
         with pytest.raises(CodeSecurityError) as exc_info:
             ensure_code_safe(code)
         assert "requests" in str(exc_info.value)
+
+
+class TestNumpyEscapeVectors:
+    """白名单允许 import numpy，但 numpy 的文件/动态库/进程接口必须单独拦截。
+
+    这些向量此前全部放行，可读取 secret_key、改写数据库甚至执行命令。
+    """
+
+    @pytest.mark.parametrize("code,keyword", [
+        ('import numpy\nnumpy.loadtxt("/app/data/secret_key")', "loadtxt"),
+        ('import numpy as np\nnp.load("/app/data/secret_key")', "load"),
+        ('import numpy\nnumpy.memmap("/app/data/mathinsight.db", mode="r+")', "memmap"),
+        ('import numpy as np\nnp.save("/app/data/x", [1])', "save"),
+        ('import numpy\nnumpy.ctypeslib.load_library("libc.so.6").execl("/bin/sh", "sh", "-c", "id")', "execl"),
+        ('from numpy import loadtxt\nloadtxt("/etc/passwd")', "loadtxt"),
+        ('import numpy.ctypeslib', "ctypeslib"),
+        ('import numpy as np\ngetattr(np, "loadtxt")("/etc/passwd")', "getattr"),
+        ('import numpy as np\nnp.__class__.__bases__[0].__subclasses__()', "__subclasses__"),
+        ('def f(): pass\nvars(f)', "vars"),
+    ])
+    def test_numpy_escape_blocked(self, code, keyword):
+        with pytest.raises(CodeSecurityError) as exc_info:
+            ensure_code_safe(code)
+        assert keyword in str(exc_info.value)
+
+    def test_super_init_still_allowed(self):
+        """super().__init__() 是自定义场景的常见写法，不能误拦。"""
+        code = """from manim import *
+
+class GeneratedScene(Scene):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    def construct(self):
+        self.wait()
+"""
+        ensure_code_safe(code)

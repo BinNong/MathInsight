@@ -1,6 +1,9 @@
 """
 数学工具函数
 """
+import math
+import re
+
 import numpy as np
 import sympy as sp
 from sympy.parsing.sympy_parser import (
@@ -19,6 +22,13 @@ SEARCH_POINTS = 10000
 MAX_SEARCH_RADIUS = 10
 DEFAULT_DELTA = 0.1
 MAX_EXPRESSION_LENGTH = 500
+# 复杂度预算：拦截常量折叠型 CPU/内存炸弹。
+# sympy 的常量折叠发生在解析期，9**9**9 会在 parse_expr(evaluate=True) 内部
+# 真的去构造一个 3.8 亿位的整数，因此必须在 evaluate=False 的树上先做预算。
+MAX_EXPRESSION_NODES = 400
+MAX_POW_EXPONENT = 1000
+MAX_POW_RESULT_DIGITS = 5000
+MAX_RESULT_BITS = 4096
 
 # 安全的 transformations - 只允许基本数学运算，禁止代码注入
 # convert_xor: 将 ^ 转换为幂运算
@@ -60,6 +70,19 @@ _SAFE_PARSER_GLOBALS = {
     **_SAFE_GLOBALS,
 }
 
+# 预解析专用全局字典：evaluate=False 时 sympy 生成的代码会显式调用 Add/Mul/Pow
+# 构造器（否则抛 NameError），这里补齐。正式解析仍用 _SAFE_PARSER_GLOBALS，行为不变。
+_PRECHECK_GLOBALS = {
+    **_SAFE_PARSER_GLOBALS,
+    'Add': sp.Add,
+    'Mul': sp.Mul,
+    'Pow': sp.Pow,
+}
+
+# 预解析失败时的文本兜底：只拦「数字/括号 → 幂 → 数字/括号」形态，
+# 覆盖 9**9**9、9**(9**9)、(9)**(9) 这类常量折叠炸弹，同时不误伤 2**x、x**2。
+_NUMERIC_POW_PATTERN = re.compile(r'[\d)]\s*(?:\*\*|\^)\s*[\d(]')
+
 # 表达式中禁止出现的危险模式（大小写不敏感）
 _SUSPICIOUS_PATTERNS = (
     '__',      # 双下划线（可能访问特殊属性）
@@ -69,6 +92,65 @@ _SUSPICIOUS_PATTERNS = (
     'S.',      # 访问 SymPy 的 S 对象
     'lambda:', # 匿名函数
 )
+
+
+def _constant_value(node: sp.Basic, depth: int = 0) -> float | None:
+    """
+    尝试把子树估算为常量（float）；含自由符号或无法静态确定时返回 None。
+
+    全程只用 float 运算：溢出即 inf，绝不会真的去构造大整数。
+    """
+    if depth > 8:
+        return None
+    if isinstance(node, sp.Number):
+        try:
+            return float(node)
+        except (TypeError, ValueError, OverflowError):
+            return float('inf')
+    if isinstance(node, sp.Pow):
+        base = _constant_value(node.args[0], depth + 1)
+        exponent = _constant_value(node.args[1], depth + 1)
+        if base is None or exponent is None:
+            return None
+        if abs(exponent) > 1e6:
+            return float('inf')
+        try:
+            return base ** exponent
+        except (OverflowError, ValueError, ZeroDivisionError):
+            return float('inf')
+    if getattr(node, 'free_symbols', None):
+        return None
+    return None
+
+
+def _check_complexity_budget(expr: sp.Basic) -> None:
+    """
+    在真正求值前检查表达式的计算复杂度。
+
+    必须在 evaluate=False 的树上调用，否则炸弹已经引爆。
+
+    Raises:
+        ValueError: 表达式超出允许的计算范围
+    """
+    node_count = 0
+    for node in sp.preorder_traversal(expr):
+        node_count += 1
+        if node_count > MAX_EXPRESSION_NODES:
+            raise ValueError("表达式过于复杂，请简化后重试")
+        if not isinstance(node, sp.Pow):
+            continue
+        base, exponent = node.args
+        exp_value = _constant_value(exponent)
+        if exp_value is None:
+            # 指数含变量（如 x**x、2**x）：不会触发常量折叠，放行
+            continue
+        if abs(exp_value) > MAX_POW_EXPONENT:
+            raise ValueError("指数过大，已超出允许的计算范围")
+        base_value = _constant_value(base)
+        if base_value is not None and abs(base_value) > 1:
+            digits = abs(exp_value) * math.log10(abs(base_value))
+            if digits > MAX_POW_RESULT_DIGITS:
+                raise ValueError("幂运算结果过大，已超出允许的计算范围")
 
 
 def _safe_parse(expr: str) -> sp.Basic:
@@ -102,14 +184,33 @@ def _safe_parse(expr: str) -> sp.Basic:
         if pattern.lower() in lowered:
             raise ValueError("表达式包含不允许的内容")
 
-    try:
-        local_dict = {
-            'x': sp.Symbol('x'),
-            'y': sp.Symbol('y'),
-            'z': sp.Symbol('z'),
-            't': sp.Symbol('t'),
-        }
+    local_dict = {
+        'x': sp.Symbol('x'),
+        'y': sp.Symbol('y'),
+        'z': sp.Symbol('z'),
+        't': sp.Symbol('t'),
+    }
 
+    # 第一步：在未求值的树上做复杂度预算（预算超限的 ValueError 直接向上抛，带明确原因）
+    try:
+        unevaluated = parse_expr(
+            expr,
+            transformations=_SAFE_TRANSFORMATIONS,
+            local_dict=local_dict,
+            global_dict=_PRECHECK_GLOBALS,
+            evaluate=False,
+        )
+    except Exception:
+        unevaluated = None
+    if isinstance(unevaluated, sp.Basic):
+        _check_complexity_budget(unevaluated)
+    elif _NUMERIC_POW_PATTERN.search(expr):
+        # 预解析失败意味着无法静态分析；此时对纯数字幂失败关闭，
+        # 宁可拒绝一个合法输入，也不放常量折叠炸弹进正式解析。
+        raise ValueError("表达式包含无法安全校验的幂运算，请改写后重试")
+
+    # 第二步：正式解析（与既有行为完全一致）
+    try:
         parsed = parse_expr(
             expr,
             transformations=_SAFE_TRANSFORMATIONS,
@@ -122,6 +223,10 @@ def _safe_parse(expr: str) -> sp.Basic:
 
     if not isinstance(parsed, sp.Basic):
         raise ValueError("表达式必须是数学表达式")
+
+    # 兜底：预算漏掉的路径若仍产生了超大整数，同样拒绝
+    if isinstance(parsed, sp.Integer) and int(parsed).bit_length() > MAX_RESULT_BITS:
+        raise ValueError("计算结果过大，已超出允许的计算范围")
 
     # 解析后对表达式树做白名单检查
     _validate_expression_tree(parsed)

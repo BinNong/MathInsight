@@ -4,6 +4,7 @@ import { calculusApi, EpsilonDeltaRequest } from '../services/api'
 import { debounce } from '../utils/timing'
 import { isValidFunctionExpression } from '../utils/math'
 import { extendDomain } from '../utils/plot'
+import { axisWithView, readViewRange, type ViewRange } from '../utils/viewRange'
 import GuessStepper, { type GuessStep } from '../components/GuessStepper'
 import PageHeader from '../components/PageHeader'
 import ControlPanel from '../components/ControlPanel'
@@ -172,6 +173,13 @@ export default function EpsilonDeltaLimit() {
     violations: Array<{ x: number; y: number; deviation: number }>
   } | null>(null)
   const [deltaChecking, setDeltaChecking] = useState(false)
+  // 用户当前的缩放 / 平移视图：重渲染与重新取数都保留它
+  const [viewRange, setViewRange] = useState<ViewRange | null>(null)
+
+  // 换题目（函数 / 极限点 / 极限值 / 绘图范围）时回到自动定标
+  useEffect(() => {
+    setViewRange(null)
+  }, [request.function, request.x0, request.L, request.domain_range[0], request.domain_range[1]])
 
   const fetchData = useCallback(
     async (range?: [number, number], isManual = false) => {
@@ -603,18 +611,11 @@ export default function EpsilonDeltaLimit() {
           text: `ε-δ 极限可视化：lim(x→${data.limit_point.x0}) ${request.function} = ${data.limit_point.L}`,
           font: { size: 16 },
         },
-        xaxis: {
-          title: 'x',
-          autorange: true,
-          zeroline: true,
-          showspikes: false,
-        },
-        yaxis: {
-          title: 'f(x)',
-          autorange: true,
-          zeroline: true,
-          showspikes: false,
-        },
+        // uirevision：拖动 ε / δ 带或重新取数时保留用户的缩放与平移，
+        // 换函数 / 极限点 / 极限值时才重新自动定标
+        uirevision: `limit-${request.function}-${request.x0}-${request.L}`,
+        xaxis: axisWithView({ title: 'x', zeroline: true, showspikes: false }, viewRange?.x),
+        yaxis: axisWithView({ title: 'f(x)', zeroline: true, showspikes: false }, viewRange?.y),
         showlegend: true,
         legend: { x: 0.02, y: 0.98 },
         hovermode: 'closest',
@@ -862,7 +863,12 @@ export default function EpsilonDeltaLimit() {
                     data={plotData}
                     layout={layout}
                     config={{ responsive: true, scrollZoom: true }}
-                    onRelayout={handleRelayout}
+                    onRelayout={(event: any) => {
+                      const next = readViewRange(event, viewRange)
+                      if (next === 'reset') setViewRange(null)
+                      else if (next) setViewRange(next)
+                      handleRelayout(event)
+                    }}
                     style={{ width: '100%', height: '100%' }}
                   />
                 </div>
@@ -879,9 +885,7 @@ export default function EpsilonDeltaLimit() {
         infoPanels={
           data ? (
             <>
-              <CollapsibleSection title="ε-δ 定义" defaultExpanded={true}>
-                {renderDefinitionBox()}
-              </CollapsibleSection>
+              {/* 内容分层：先给探索步骤与实时读数，严格定义放到说明栏最后 */}
 
               <CollapsibleSection title="探索步骤" defaultExpanded={true}>
                 {renderStepper()}
@@ -976,6 +980,10 @@ export default function EpsilonDeltaLimit() {
                   <span style={{ color: '#8a6d3b' }}>◆</span> 左侧趋近点 &nbsp;
                   <span style={{ color: '#06b6d4' }}>◆</span> 右侧趋近点
                 </p>
+              </CollapsibleSection>
+
+              <CollapsibleSection title="ε-δ 定义（严格版）" defaultExpanded={true}>
+                {renderDefinitionBox()}
               </CollapsibleSection>
             </>
           ) : null

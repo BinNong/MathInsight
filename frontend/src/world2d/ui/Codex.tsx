@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import { useWorld2DStore, useMasteryStore, masteryLevel, MASTERY_LABEL } from '../store'
+import { useBackLayer, BACK_PRIORITY } from './back'
 import { HALLS, TOPICS, QUESTION_BANK } from '../data/questions'
 
 /** 修炼手札：知识点掌握度 + 战绩 + 错题本（Tab 开关） */
@@ -13,14 +14,8 @@ export default function Codex() {
   const maxHpBonus = useMasteryStore((s) => s.maxHpBonus)
   const mastered = useMasteryStore((s) => s.mastered)
 
-  useEffect(() => {
-    if (!codex) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') setCodex(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [codex, setCodex])
+  // ESC = 返回上一步（关闭手札，回到小镇原地）
+  useBackLayer(codex, BACK_PRIORITY.codex, () => setCodex(false))
 
   const { totalAnswered, totalCorrect, wrongList } = useMemo(() => {
     let answered = 0

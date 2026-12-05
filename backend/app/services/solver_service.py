@@ -21,6 +21,11 @@ DEFAULT_MAX_TOKENS = Config.SOLVER_MAX_TOKENS
 DEFAULT_TEMPERATURE = Config.SOLVER_TEMPERATURE
 DEFAULT_MAX_PROBLEM_LENGTH = Config.SOLVER_MAX_PROBLEM_LENGTH
 
+# LLM 调用硬上限：SDK 默认 600s 且自动重试，一次卡死的请求会被拖成十几分钟，
+# 在单 worker 部署下等于长时间占住整个进程。
+LLM_TIMEOUT_SECONDS = 60
+LLM_MAX_RETRIES = 1
+
 # 支持的知识点标签
 VALID_TOPICS = {
     "limit",
@@ -73,9 +78,15 @@ class MathSolverService:
                 api_key=api_key,
                 base_url=base_url,
                 default_headers=default_headers,
+                timeout=LLM_TIMEOUT_SECONDS,
+                max_retries=LLM_MAX_RETRIES,
             )
         else:
-            self.client = anthropic.Anthropic(api_key=api_key)
+            self.client = anthropic.Anthropic(
+                api_key=api_key,
+                timeout=LLM_TIMEOUT_SECONDS,
+                max_retries=LLM_MAX_RETRIES,
+            )
 
     def analyze_problem(
         self,

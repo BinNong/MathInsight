@@ -18,7 +18,11 @@ test.describe('移动端与减少动态效果', () => {
       viewport: window.innerWidth,
     }))
     expect(widths.document).toBeLessThanOrEqual(widths.viewport)
-    await expect(page.locator('.ambient-symbol').first()).toHaveCSS('display', 'none')
+    // 减少动态效果时，首屏图版应当静止（切线族不再增长）
+    const lines = page.locator('.envelope-lines')
+    const before = await lines.getAttribute('d')
+    await page.waitForTimeout(500)
+    expect(await lines.getAttribute('d')).toBe(before)
     await page.getByLabel('搜索学习模块').fill('概率')
     await expect(page.locator('[data-module-id="probability"]')).toBeVisible()
   })

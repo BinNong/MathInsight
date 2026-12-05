@@ -6,6 +6,7 @@
  * - localStorage 仍是离线缓存与首屏数据源，服务端是跨设备真相
  */
 import { useAuthStore } from '../stores/authStore'
+import { mergeMasteryStates, mergeWithAggregateState, type MasteryState } from './masteryMerge'
 import { useMasteryStore } from '../world2d/store'
 import { useReviewStore, type ReviewEntry } from '../stores/reviewStore'
 import {
@@ -22,20 +23,15 @@ import {
 } from '../hooks/useLearningProgress'
 
 const PUSH_DEBOUNCE_MS = 1200
+/**
+ * 掌握度快照结构版本。
+ * 2 = 带 legacy 快照 + 逐题记录。远端缺少该标记说明是旧版前端写的聚合数据，
+ * 合并时不能与本地逐题记录叠加（否则重复计数），见 mergeWithAggregateState。
+ */
+const MASTERY_SCHEMA_VERSION = 2
 
 let pushTimer: ReturnType<typeof setTimeout> | null = null
 let pulling = false
-
-type MasteryState = {
-  topics: Record<string, { answered: number; correct: number; wrong: string[] }>
-  sessions: number
-  bestStreak: number
-  trialBest: number
-  maxMpBonus: number
-  maxHpBonus: number
-  mastered: string[]
-  adept: string[]
-}
 
 function readLocalMastery(): MasteryState | null {
   const s = useMasteryStore.getState()
@@ -48,32 +44,6 @@ function readLocalMastery(): MasteryState | null {
     maxHpBonus: s.maxHpBonus,
     mastered: s.mastered,
     adept: s.adept,
-  }
-}
-
-/** 合并两份掌握度：计数取大、列表取并集，避免跨设备丢数据 */
-function mergeMastery(local: MasteryState, remote: MasteryState): MasteryState {
-  const topics: MasteryState['topics'] = {}
-  const keys = new Set([...Object.keys(local.topics || {}), ...Object.keys(remote.topics || {})])
-  keys.forEach((k) => {
-    const l = local.topics?.[k] ?? { answered: 0, correct: 0, wrong: [] }
-    const r = remote.topics?.[k] ?? { answered: 0, correct: 0, wrong: [] }
-    topics[k] = {
-      answered: Math.max(l.answered || 0, r.answered || 0),
-      correct: Math.max(l.correct || 0, r.correct || 0),
-      wrong: Array.from(new Set([...(l.wrong || []), ...(r.wrong || [])])),
-    }
-  })
-  const uniq = (a?: string[], b?: string[]) => Array.from(new Set([...(a || []), ...(b || [])]))
-  return {
-    topics,
-    sessions: Math.max(local.sessions || 0, remote.sessions || 0),
-    bestStreak: Math.max(local.bestStreak || 0, remote.bestStreak || 0),
-    trialBest: Math.max(local.trialBest || 0, remote.trialBest || 0),
-    maxMpBonus: Math.max(local.maxMpBonus || 0, remote.maxMpBonus || 0),
-    maxHpBonus: Math.max(local.maxHpBonus || 0, remote.maxHpBonus || 0),
-    mastered: uniq(local.mastered, remote.mastered),
-    adept: uniq(local.adept, remote.adept),
   }
 }
 
@@ -90,7 +60,11 @@ function snapshotPayload(): { mastery: string; progress: string; review: string 
   const localMastery = readLocalMastery()
   if (!localMastery) return null
   // Zustand persist 把 state 包在 {state, version} 里
-  const mastery = JSON.stringify({ state: localMastery, version: 0 })
+  const mastery = JSON.stringify({
+    state: localMastery,
+    version: 0,
+    schema: MASTERY_SCHEMA_VERSION,
+  })
   const progress = JSON.stringify(getLearningProgress())
   const review = JSON.stringify({
     entries: useReviewStore.getState().entries,
@@ -136,10 +110,16 @@ export async function pullAndMerge(): Promise<void> {
       schedulePush(true)
       return
     }
-    const remoteMastery = safeParse<{ state?: MasteryState }>(cloud.mastery)?.state ?? null
+    const parsedMastery = safeParse<{ state?: MasteryState; schema?: number }>(cloud.mastery)
+    const remoteMastery = parsedMastery?.state ?? null
     const localMastery = readLocalMastery()
     if (remoteMastery && localMastery) {
-      const merged = mergeMastery(localMastery, remoteMastery)
+      // 远端带 schema 标记 → 逐题合并（次数按题取大、最近结果取较新者，派生值同源）；
+      // 远端无标记（旧版前端写的聚合数据）→ 只取下限，不与本地逐题记录叠加。
+      const merged =
+        parsedMastery?.schema === MASTERY_SCHEMA_VERSION
+          ? mergeMasteryStates(localMastery, remoteMastery)
+          : mergeWithAggregateState(localMastery, remoteMastery)
       useMasteryStore.setState(merged)
     }
     const remoteProgress = safeParse<Record<string, unknown>>(cloud.progress)

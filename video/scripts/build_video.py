@@ -120,14 +120,43 @@ def build_narration(item: dict) -> tuple[list[str], list[dict]]:
     def add_scene(kind: str, title: str, narration: list[str], **extra):
         scenes.append({'kind': kind, 'title': title, 'narration': narration, **extra})
 
+    topic_text = item['headline'] + item['summary'] + ' '.join(item.get('tags', []))
+    # 刹车/AEB 题材：画面只放物体与关键数字，正文交给字幕条，避免与字幕整句重复
+    is_brake = any(k in topic_text for k in ('刹车', '制动', '刹停', 'AEB', '停车距离'))
+    # 足球/泊松题材：专属具象场景（足球+球门+概率矩阵），画面不重复字幕整句
+    is_football = any(k in topic_text for k in ('足球', '进球', '比分', '泊松', '联赛', '瑞典超'))
+    # 中性氢/信噪比题材：专属具象场景（射电望远镜+噪声信号峰），画面不重复字幕整句
+    is_signal = any(k in topic_text for k in ('中性氢', '21 厘米', '21厘米', '信噪比', '射电', '功率谱'))
+    # 电磁衍射/相位板题材：具象芯片 + 相位板堆叠 + 波前穿过，画面不重复字幕整句
+    is_diffraction = any(k in topic_text for k in ('衍射', '相位板', '波前', '电磁波', '超表面'))
+    brake_chart = None
+    if is_brake:
+        trace = next((t for t in item.get('figure', {}).get('data', [])
+                      if str(t.get('name', '')).startswith('停车总距离')), None)
+        if trace:
+            pairs = [(x, y) for x, y in zip(trace.get('x', []), trace.get('y', []))
+                     if x in (80, 100, 120, 130)]
+            if pairs:
+                brake_chart = {'labels': [str(int(x)) for x, _ in pairs],
+                               'values': [y for _, y in pairs], 'color': '#9C3B2E'}
+
     # 1. 钩子
     add_scene('hook', item['headline'],
               [item['headline'].replace('"', ''), item['question']],
-              body=item.get('summary', ''))
+              body=('一个关于速度、距离与导数的问题' if is_brake else
+                    '一个关于进球与概率的问题' if is_football else
+                    '一个关于噪声与显著性的问题' if is_signal else
+                    '一个关于波与矩阵的问题' if is_diffraction else item.get('summary', '')),
+              noLiveText=is_brake or is_football or is_signal or is_diffraction)
 
     # 2. 现象叙事
     story_lines = split_sentences(item['summary'])
-    add_scene('story', '这件事真的发生了', story_lines, body=item['summary'])
+    add_scene('story', '这件事真的发生了', story_lines,
+              body=('厂商公布的 130 km/h，是一道物理题' if is_brake else
+                    '赛前模型算出的最可能比分，是一道概率题' if is_football else
+                    '从噪声里捞出信号，是一道统计题' if is_signal else
+                    '波穿过相位板，就是一次矩阵乘法' if is_diffraction else item['summary']),
+              noLiveText=is_brake or is_football or is_signal or is_diffraction, chart=brake_chart)
 
     # 3. 公式
     add_scene('formula', '数学从哪里进来',
@@ -142,7 +171,6 @@ def build_narration(item: dict) -> tuple[list[str], list[dict]]:
     add_scene('steps', '一步步看明白', step_lines[:6], items=step_titles)
 
     # 4.5 题材专属可视化：让核心数学本身成为画面，而不是靠通用特效堆砌
-    topic_text = item['headline'] + item['summary'] + ' '.join(item.get('tags', []))
     if any(k in topic_text for k in ('同步', '耦合', '振子', '整齐', '一致')):
         add_scene('sync', '从混乱到整齐，只差一个「耦合」',
                   ['把每台机器人看成一个振子。', '一开始各走各的，加上耦合之后，慢慢就齐了。'])
@@ -151,6 +179,26 @@ def build_narration(item: dict) -> tuple[list[str], list[dict]]:
         add_scene('lifting', '体型涨得比力量快',
                   ['肌肉力量随横截面积增长，体重却随体积增长。',
                    '一个按长度的平方，一个按长度的立方，所以指数是三分之二。'])
+    elif is_brake:
+        add_scene('brake', '速度越高，距离涨得越猛',
+                  ['制动段的距离，是速度平方除以二倍减速度。',
+                   '速度从八十涨到一百三，停车距离从三十七点五米，涨到九十二点三米。'],
+                  noLiveText=True)
+    elif is_football:
+        add_scene('football', '一张比分的概率地图',
+                  ['把进球看成随机事件，用泊松分布算一算。',
+                   '主队期望零点九七，客队一点五五，一比一与零比一都排在前面。'],
+                  noLiveText=True)
+    elif is_signal:
+        add_scene('signal', '从噪声里，把信号"称"出来',
+                  ['把测到的功率画成一条起伏的曲线，大部分是噪声。',
+                   '中间冒出一个峰，高达六点二个标准差，纯属巧合的概率只有二点八乘十的负十次方。'],
+                  noLiveText=True)
+    elif is_diffraction:
+        add_scene('diffraction', '把矩阵乘法，写进传播路径',
+                  ['把每一层相位板看成一个矩阵，波前就是输入向量。',
+                   '电磁波一边穿过这些板子，一边就完成了矩阵与向量的乘法。'],
+                  noLiveText=True)
     elif any(k in topic_text for k in ('径向速度', '伴星', '三合星', '多普勒', '轨道')):
         # 开场镜头：一个占据画面的真实星球（纯视觉，让第一印象就是"物体"而非文字）
         add_scene('cosmic-intro', '28 光年外，有一个看不见的世界',
@@ -163,11 +211,21 @@ def build_narration(item: dict) -> tuple[list[str], list[dict]]:
                   ['把望远镜测到的速度点画出来。',
                    '拟合出振幅和周期，就能反推那颗看不见的伴星有多重。'])
 
-    # 5. 结论
-    add_scene('insight', item['insight'], split_sentences(item['insight'])[:2])
+    # 5. 结论（画面只给一句短钩子，完整句子交给字幕，避免逐字重复）
+    insight_title = ('导数，是速度的“价格标签”' if is_brake else
+                     '概率地图，不是预言书' if is_football else
+                     '显著性，衡量"纯属巧合"有多难' if is_signal else
+                     '快，是因为数据不再搬来搬去' if is_diffraction else item['insight'])
+    add_scene('insight', insight_title, split_sentences(item['insight'])[:2],
+              noLiveText=is_brake or is_football or is_signal or is_diffraction)
 
-    # 6. 思考题 + 片尾
-    add_scene('question', item['try_it']['text'], [item['try_it']['text']])
+    # 6. 思考题 + 片尾（同上：画面短标题，字幕给完整题目）
+    question_title = ('如果减速度提升到 10 m/s²？' if is_brake else
+                      '如果一方期望升到 2.5？' if is_football else
+                      '如果信噪比降到 5σ 呢？' if is_signal else
+                      '采样点翻倍，矩阵涨几倍？' if is_diffraction else item['try_it']['text'])
+    add_scene('question', question_title, [item['try_it']['text']],
+              noLiveText=is_brake or is_football or is_signal or is_diffraction)
     add_scene('end', '数学，就在你身边', ['这一期就到这里。'])
 
     for sc in scenes:

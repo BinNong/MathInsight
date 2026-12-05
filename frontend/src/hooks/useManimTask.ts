@@ -4,6 +4,7 @@ import {
   GenerateAnimationRequest,
   GenerateAnimationResponse,
 } from '../services/api/manim'
+import { ApiError } from '../services/api/client'
 import {
   useManimTaskStore,
   getManimTaskScope,
@@ -37,6 +38,8 @@ export interface UseManimTaskState {
   cancelTask: () => Promise<void>
   reset: () => void
   fetchCodeLog: () => Promise<void>
+  /** 向服务端确认已恢复的结果文件是否仍在（24h 清理后不再可用） */
+  verifyResult: () => Promise<void>
 }
 
 const POLL_INTERVAL_MS = 2000
@@ -112,6 +115,46 @@ export function useManimTask(
     await loadCodeLog(scope, current.generation, current.task.task_id)
   }, [loadCodeLog, scope])
 
+  /** 结果文件已被清理：清空地址并给出可读提示，而不是留一个必然 404 的链接 */
+  const markResultExpired = useCallback(
+    (generation: number) => {
+      const store = useManimTaskStore.getState()
+      store.setResult(scope, generation, { videoUrl: null, subtitleUrl: null })
+      store.setError(scope, generation, '视频已过期（生成结果仅保留 24 小时），请重新生成')
+    },
+    [scope]
+  )
+
+  /**
+   * 向服务端确认已恢复的结果是否仍然可用。
+   *
+   * 已完成的会话从 localStorage 恢复后不会再轮询，而下载文件与任务记录
+   * 都会在 24 小时后被清理；若不校验，页面会直接渲染一个必然 404 的地址。
+   */
+  const verifyResult = useCallback(async () => {
+    const current = useManimTaskStore.getState().sessions[scope]
+    const currentTask = current?.task
+    if (!current || !currentTask || currentTask.status !== 'SUCCESS' || !current.videoUrl) return
+    const { generation } = current
+    try {
+      const response = await manimApi.getTaskStatus(currentTask.task_id)
+      if (!isCurrentTask(scope, generation, currentTask.task_id)) return
+      if (response.success && response.task?.result?.video_expired) {
+        markResultExpired(generation)
+      }
+    } catch (error: unknown) {
+      // 任务记录本身也已被清理（状态接口 404）：结果不可再取回
+      if (
+        error instanceof ApiError &&
+        error.status === 404 &&
+        isCurrentTask(scope, generation, currentTask.task_id)
+      ) {
+        markResultExpired(generation)
+      }
+      // 其他错误（网络抖动等）不动已恢复的结果，避免误伤
+    }
+  }, [markResultExpired, scope])
+
   const startPolling = useCallback(
     (targetScope: string, generation: number, taskId: string) => {
       clearPolling()
@@ -140,10 +183,18 @@ export function useManimTask(
           store.setTask(targetScope, generation, response.task)
 
           if (response.task.status === 'SUCCESS') {
-            if (response.task.result?.video_url) {
+            const result = response.task.result
+            if (result?.video_expired) {
+              // 下载文件 24h 后会被清理：明确告知，而不是给一个必然 404 的视频地址
+              store.setError(
+                targetScope,
+                generation,
+                '视频已过期（生成结果仅保留 24 小时），请重新生成'
+              )
+            } else if (result?.video_url) {
               store.setResult(targetScope, generation, {
-                videoUrl: response.task.result.video_url,
-                subtitleUrl: response.task.result.subtitle_url || null,
+                videoUrl: result.video_url,
+                subtitleUrl: result.subtitle_expired ? null : result.subtitle_url || null,
               })
             } else {
               store.setError(targetScope, generation, '任务已完成，但未返回视频地址')
@@ -290,9 +341,12 @@ export function useManimTask(
     const current = useManimTaskStore.getState().sessions[scope]
     if (current?.active && current.task && !isTerminalStatus(current.task.status)) {
       startPolling(scope, current.generation, current.task.task_id)
+    } else if (current?.task?.status === 'SUCCESS' && current.videoUrl) {
+      // 恢复出来的已完成会话：结果文件可能已被 24h 清理，挂载时确认一次
+      void verifyResult()
     }
     return clearPolling
-  }, [clearPolling, scope, startPolling])
+  }, [clearPolling, scope, startPolling, verifyResult])
 
   return {
     task: session?.task || null,
@@ -307,5 +361,6 @@ export function useManimTask(
     cancelTask,
     reset,
     fetchCodeLog,
+    verifyResult,
   }
 }

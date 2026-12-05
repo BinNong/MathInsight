@@ -31,7 +31,18 @@ export interface BankQuestion {
   q: string
   options: string[]
   answer: number
+  /** 一句话结论（兼容旧 UI） */
   explain: string
+  /** 解题步骤，2–4 句，每句说明「为什么这一步这样做」 */
+  steps?: string[]
+  /** 一句话思路 / 口诀 */
+  keyIdea?: string
+  /** 常见错误 / 最容易混淆的点 */
+  pitfall?: string
+  /** 同知识点内的相似题 id（错题后巩固用），不含自身 */
+  related?: string[]
+  /** 涉及的核心公式（纯文本） */
+  formula?: string
 }
 
 export const HALLS: Record<HallId, HallDef> = {
@@ -122,4 +133,31 @@ export function randomCalculusQuestion(): { q: string; options: string[]; answer
 
 export function topicName(id: string): string {
   return TOPICS.find((t) => t.id === id)?.name ?? id
+}
+
+/** 按 id 查题；查不到返回 undefined */
+export function questionById(id: string): BankQuestion | undefined {
+  return QUESTION_BANK.find((q) => q.id === id)
+}
+
+/**
+ * 错题后的「巩固题」：优先取该题 related 指定的同知识点相似题；
+ * 若 related 缺失，则回退到同 topic 的其它题。始终不含自身。
+ */
+export function relatedQuestions(question: BankQuestion, count = 2): BankQuestion[] {
+  const picked: BankQuestion[] = []
+  const push = (candidate?: BankQuestion) => {
+    if (!candidate || candidate.id === question.id) return
+    if (picked.some((q) => q.id === candidate.id)) return
+    picked.push(candidate)
+  }
+  for (const id of question.related ?? []) push(questionById(id))
+  if (picked.length < count) {
+    for (const q of QUESTION_BANK) {
+      if (q.topic !== question.topic) continue
+      push(q)
+      if (picked.length >= count) break
+    }
+  }
+  return picked.slice(0, Math.max(0, count))
 }

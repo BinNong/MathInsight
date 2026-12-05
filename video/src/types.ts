@@ -16,7 +16,7 @@ export interface Caption {
 
 export interface Scene {
   /** 场景类型决定渲染组件 */
-  kind: 'hook' | 'story' | 'formula' | 'steps' | 'sync' | 'lifting' | 'cosmic-intro' | 'orbit' | 'wavefit' | 'insight' | 'question' | 'end'
+  kind: 'hook' | 'story' | 'formula' | 'steps' | 'sync' | 'lifting' | 'brake' | 'football' | 'signal' | 'diffraction' | 'cosmic-intro' | 'orbit' | 'wavefit' | 'insight' | 'question' | 'end'
   start: number // 秒
   end: number
   /** 大标题 / 核心句 */
@@ -29,6 +29,8 @@ export interface Scene {
   formula?: string
   /** 步骤列表（steps 场景） */
   items?: string[]
+  /** 该场景只放标题与专属画面，不重复底部字幕正文 */
+  noLiveText?: boolean
   /** 数据图表（可选，折线/柱状） */
   chart?: {
     labels: string[]

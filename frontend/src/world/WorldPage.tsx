@@ -13,6 +13,7 @@ import NpcGuide from './components/NpcGuide'
 import GradientMountain from './levels/GradientMountain'
 import MatrixGate from './levels/MatrixGate'
 import ProbabilityRain from './levels/ProbabilityRain'
+import { requestBack } from './ui/back'
 import Hud from './ui/Hud'
 import Intro from './ui/Intro'
 import Dialog from './ui/Dialog'
@@ -57,6 +58,8 @@ export default function WorldPage() {
   const overlay = useWorldStore((s) => s.overlay)
   const dialogOpen = useWorldStore((s) => s.dialogOpen)
   const lockControls = useWorldStore((s) => s.lockControls)
+  // 只有在最外层（世界）时才允许直接回首页
+  const canGoHome = !overlay && !dialogOpen
   const [sceneError, setSceneError] = useState<string | null>(detectWebGLIssue)
   const handleContextLost = useCallback(() => {
     document.exitPointerLock?.()
@@ -75,9 +78,19 @@ export default function WorldPage() {
       <Link
         className="world-home-link"
         to="/"
-        title="返回首页；游戏中可先按 Esc 释放鼠标"
+        title={
+          canGoHome
+            ? '返回首页；游戏中可先按 Esc 释放鼠标'
+            : '先「返回上一步」（Esc）回到世界，再返回首页'
+        }
         onClick={(event) => {
           event.stopPropagation()
+          if (!canGoHome) {
+            // 浮层 / 对话打开时不让玩家被直接踢回首页：先退回上一层
+            event.preventDefault()
+            requestBack()
+            return
+          }
           document.exitPointerLock?.()
         }}
       >
@@ -93,6 +106,10 @@ export default function WorldPage() {
               dpr={[1, 1.75]}
               camera={{ fov: 72, near: 0.1, far: 1200, position: [0, 2.2, 10] }}
               gl={{ antialias: true, powerPreference: 'high-performance' }}
+              onCreated={({ gl }) => {
+                // 压低曝光：黄昏天空与地面不再被冲成一片死白
+                gl.toneMappingExposure = 0.92
+              }}
             >
               <WebGLContextGuard onLost={handleContextLost} />
               <color attach="background" args={['#160a26']} />

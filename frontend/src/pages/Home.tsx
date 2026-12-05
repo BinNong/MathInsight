@@ -12,6 +12,11 @@ import {
   type SubjectId,
 } from '../data/subjects'
 import { useLearningProgress } from '../hooks/useLearningProgress'
+import TangentEnvelope from '../components/TangentEnvelope'
+import SpecimenFigure from '../components/SpecimenFigure'
+import MathBeautyPulse from '../components/MathBeautyPulse'
+import { usePaletteStore } from '../stores/paletteStore'
+import { renderLatex } from '../utils/latex'
 import { dueReviewItems, weakTopics, useMasteryTopics, type WeakTopic } from '../services/learning'
 import { MASTERY_LABEL } from '../world2d/store'
 import { useAuthStore } from '../stores/authStore'
@@ -53,82 +58,6 @@ function ClockIcon() {
       <path d="M12 7v5l3.5 2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
-}
-
-/** 星盘：观测与发现的古典仪器，作为首屏的低调水印 */
-function CelestialChart() {
-  const ticks = Array.from({ length: 24 }, (_, i) => {
-    const angle = (i * Math.PI) / 12
-    const inner = i % 6 === 0 ? 138 : 150
-    return {
-      x1: 200 + Math.cos(angle) * inner,
-      y1: 200 + Math.sin(angle) * inner,
-      x2: 200 + Math.cos(angle) * 164,
-      y2: 200 + Math.sin(angle) * 164,
-      major: i % 6 === 0,
-    }
-  })
-  const fineTicks = Array.from({ length: 72 }, (_, i) => {
-    const angle = (i * Math.PI) / 36
-    return {
-      x1: 200 + Math.cos(angle) * 160,
-      y1: 200 + Math.sin(angle) * 160,
-      x2: 200 + Math.cos(angle) * 168,
-      y2: 200 + Math.sin(angle) * 168,
-    }
-  })
-  return (
-    <svg className="celestial-chart" viewBox="0 0 400 400" fill="none" aria-hidden="true">
-      <circle cx="200" cy="200" r="168" />
-      <circle cx="200" cy="200" r="108" />
-      <circle cx="200" cy="200" r="58" />
-      <circle cx="200" cy="200" r="9" />
-      <path d="M200 32V368M32 200H368" strokeDasharray="1 7" />
-      <path d="M81 81 319 319M319 81 81 319" strokeDasharray="1 9" />
-      {/* 缓慢旋转的刻度环 —— 天体运行 */}
-      <g className="chart-rotor">
-        <circle cx="200" cy="200" r="140" strokeDasharray="2 6" />
-        {ticks.map((t, i) => (
-          <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} strokeWidth={t.major ? 1.4 : 0.7} />
-        ))}
-        {fineTicks.map((t, i) => (
-          <line key={`f${i}`} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} strokeWidth="0.5" opacity="0.6" />
-        ))}
-      </g>
-      <text x="200" y="20" textAnchor="middle">0</text>
-      <text x="381" y="204" textAnchor="middle">π/2</text>
-      <text x="200" y="391" textAnchor="middle">π</text>
-      <text x="19" y="204" textAnchor="middle">3π/2</text>
-    </svg>
-  )
-}
-
-type BezierSeg = { p0: [number, number]; p1: [number, number]; p2: [number, number]; p3: [number, number] }
-
-/** 与函数曲线路径一致的贝塞尔分段，供求点与切线使用 */
-const CURVE_SEGMENTS: BezierSeg[] = [
-  { p0: [30, 172], p1: [82, 170], p2: [105, 155], p3: [138, 128] },
-  { p0: [138, 128], p1: [175, 98], p2: [187, 49], p3: [232, 53] },
-  { p0: [232, 53], p1: [278, 57], p2: [277, 143], p3: [326, 132] },
-  { p0: [326, 132], p1: [360, 125], p2: [380, 83], p3: [410, 43] },
-]
-
-function bezierAt(seg: BezierSeg, t: number): { x: number; y: number; dx: number; dy: number } {
-  const mt = 1 - t
-  const [x0, y0] = seg.p0
-  const [x1, y1] = seg.p1
-  const [x2, y2] = seg.p2
-  const [x3, y3] = seg.p3
-  const a = mt * mt * mt
-  const b = 3 * mt * mt * t
-  const c = 3 * mt * t * t
-  const d = t * t * t
-  return {
-    x: a * x0 + b * x1 + c * x2 + d * x3,
-    y: a * y0 + b * y1 + c * y2 + d * y3,
-    dx: 3 * mt * mt * (x1 - x0) + 6 * mt * t * (x2 - x1) + 3 * t * t * (x3 - x2),
-    dy: 3 * mt * mt * (y1 - y0) + 6 * mt * t * (y2 - y1) + 3 * t * t * (y3 - y2),
-  }
 }
 
 /** 滚动进入视口时从 0 计数到目标值，像数据被"测"出来 */
@@ -175,118 +104,6 @@ function CountUp({ value, className }: { value: number; className?: string }) {
     <dd ref={ref as Ref<HTMLElement>} className={className}>
       00
     </dd>
-  )
-}
-
-/** 首屏函数演示：动点沿曲线滑行，切线随之旋转，并实时读出斜率 */
-function AnimatedFunctionChart() {
-  const pointRef = useRef<SVGCircleElement>(null)
-  const ringRef = useRef<SVGCircleElement>(null)
-  const tangentRef = useRef<SVGLineElement>(null)
-  const projRef = useRef<SVGLineElement>(null)
-  const xTickRef = useRef<SVGLineElement>(null)
-  const xLabelRef = useRef<SVGTextElement>(null)
-  const slopeLabelRef = useRef<SVGTextElement>(null)
-
-  useEffect(() => {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    let raf = 0
-    const start = performance.now()
-    const CYCLE = 9000 // 一个来回的周期（毫秒）
-
-    const draw = (now: number) => {
-      const elapsed = now - start
-      // 0 -> 1 -> 0 的平滑往复
-      const phase = (elapsed % CYCLE) / CYCLE
-      const u = phase < 0.5 ? phase * 2 : (1 - phase) * 2
-      // 缓动，让两端稍作停留
-      const eased = u * u * (3 - 2 * u)
-
-      const segIndex = Math.min(3, Math.floor(eased * 4))
-      const localT = Math.min(1, eased * 4 - segIndex)
-      const { x, y, dx, dy } = bezierAt(CURVE_SEGMENTS[segIndex], localT)
-      const len = Math.hypot(dx, dy) || 1
-      const half = 58
-      const tx1 = x - (dx / len) * half
-      const ty1 = y - (dy / len) * half
-      const tx2 = x + (dx / len) * half
-      const ty2 = y + (dy / len) * half
-
-      pointRef.current?.setAttribute('cx', String(x))
-      pointRef.current?.setAttribute('cy', String(y))
-      ringRef.current?.setAttribute('cx', String(x))
-      ringRef.current?.setAttribute('cy', String(y))
-      tangentRef.current?.setAttribute('x1', String(tx1))
-      tangentRef.current?.setAttribute('y1', String(ty1))
-      tangentRef.current?.setAttribute('x2', String(tx2))
-      tangentRef.current?.setAttribute('y2', String(ty2))
-      projRef.current?.setAttribute('x1', String(x))
-      projRef.current?.setAttribute('x2', String(x))
-      projRef.current?.setAttribute('y1', String(y))
-      xTickRef.current?.setAttribute('x1', String(x))
-      xTickRef.current?.setAttribute('x2', String(x))
-
-      const xVal = ((x - 30) / 380) * 4 - 2
-      const slope = (-dy / dx) * 0.42
-      if (xLabelRef.current) xLabelRef.current.textContent = `x₀ = ${xVal.toFixed(2)}`
-      if (slopeLabelRef.current)
-        slopeLabelRef.current.textContent = `f′(x₀) = ${slope >= 0 ? '+' : ''}${slope.toFixed(2)}`
-
-      raf = requestAnimationFrame(draw)
-    }
-
-    // 初始静态位置
-    const init = bezierAt(CURVE_SEGMENTS[1], 0.5)
-    const l = Math.hypot(init.dx, init.dy) || 1
-    pointRef.current?.setAttribute('cx', String(init.x))
-    pointRef.current?.setAttribute('cy', String(init.y))
-    ringRef.current?.setAttribute('cx', String(init.x))
-    ringRef.current?.setAttribute('cy', String(init.y))
-    tangentRef.current?.setAttribute('x1', String(init.x - (init.dx / l) * 58))
-    tangentRef.current?.setAttribute('y1', String(init.y - (init.dy / l) * 58))
-    tangentRef.current?.setAttribute('x2', String(init.x + (init.dx / l) * 58))
-    tangentRef.current?.setAttribute('y2', String(init.y + (init.dy / l) * 58))
-
-    if (!reduce) raf = requestAnimationFrame(draw)
-    return () => cancelAnimationFrame(raf)
-  }, [])
-
-  return (
-    <div className="hero-board-chart">
-      <svg viewBox="0 0 440 220" fill="none">
-        <defs>
-          <linearGradient id="home-chart-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#9c3b2e" stopOpacity="0.34" />
-            <stop offset="100%" stopColor="#9c3b2e" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <g className="chart-grid">
-          <path d="M30 35H410M30 80H410M30 125H410M30 170H410" />
-          <path d="M65 20V190M140 20V190M215 20V190M290 20V190M365 20V190" />
-        </g>
-        <path
-          className="chart-area"
-          d="M30 172C82 170 105 155 138 128C175 98 187 49 232 53C278 57 277 143 326 132C360 125 380 83 410 43V190H30V172Z"
-        />
-        <path
-          className="chart-curve"
-          d="M30 172C82 170 105 155 138 128C175 98 187 49 232 53C278 57 277 143 326 132C360 125 380 83 410 43"
-        />
-        <line className="chart-proj" ref={projRef} x1="215" y1="53" x2="215" y2="190" />
-        <line className="chart-x-tick" ref={xTickRef} x1="215" y1="190" x2="215" y2="194" />
-        <line className="chart-tangent" ref={tangentRef} x1="185" y1="80" x2="285" y2="26" />
-        <circle className="chart-point-ring" ref={ringRef} cx="215" cy="53" r="10" />
-        <circle className="chart-point" ref={pointRef} cx="215" cy="53" r="4.5" />
-        <text className="chart-readout" ref={xLabelRef} x="34" y="206">
-          x₀ = 0.00
-        </text>
-        <text className="chart-readout chart-slope" ref={slopeLabelRef} x="406" y="206" textAnchor="end">
-          f′(x₀) = +0.00
-        </text>
-      </svg>
-      <span className="chart-label chart-label-a">f(x)</span>
-      <span className="chart-label chart-label-b">f′(x)</span>
-    </div>
   )
 }
 
@@ -348,63 +165,48 @@ function FavoriteButton({
   )
 }
 
+/** 学科卡上的标本：学科的"代表图形" */
+const SUBJECT_FIGURES: Record<SubjectId, string> = {
+  calculus: 'calculus',
+  'linear-algebra': 'matrix',
+  probability: 'clt',
+}
+
+/** 模块卡片：上方是数学标本，下方是题名与说明 */
 function ModuleCard({
   module,
   favorite,
+  explored,
   onToggleFavorite,
 }: {
   module: LearningModule
   favorite: boolean
-  onToggleFavorite: (moduleId: string) => void
-}) {
-  return (
-    <article className="learning-module-card module-result" data-module-id={module.id}>
-      <Link to={module.path} className="learning-module-link">
-        <div className="learning-module-head">
-          <span className="learning-module-icon" aria-hidden="true">
-            {module.icon}
-          </span>
-          <span className="learning-module-category">{getModuleSubjectLabel(module)}</span>
-        </div>
-        <h3>{module.name}</h3>
-        <p>{module.description}</p>
-        <span className="learning-module-action">
-          打开模块 <span aria-hidden="true">↗</span>
-        </span>
-      </Link>
-      <FavoriteButton module={module} favorite={favorite} onToggle={onToggleFavorite} />
-    </article>
-  )
-}
-
-function FeatureCard({
-  module,
-  favorite,
-  onToggleFavorite,
-}: {
-  module: LearningModule
-  favorite: boolean
+  explored: boolean
   onToggleFavorite: (moduleId: string) => void
 }) {
   return (
     <article
-      className="feature-cta-item module-result"
+      className="learning-module-card module-result"
       data-module-id={module.id}
       data-category={module.category}
     >
-      <Link to={module.path} className={`feature-cta-card ${module.id}-cta`}>
-        {module.id === 'world-2d' && <World2DScene />}
-        <span className="feature-cta-icon" aria-hidden="true">
-          {module.icon}
-        </span>
-        <div className="feature-cta-content">
-          <div className="feature-cta-kicker">{MODULE_CATEGORY_LABELS[module.category]}</div>
-          <strong>{module.name}</strong>
-          <p>{module.description}</p>
+      <Link to={module.path} className="learning-module-link">
+        <div className="specimen">
+          {module.id === 'world-2d' ? <World2DScene /> : <SpecimenFigure kind={module.id} />}
         </div>
-        <span className="feature-cta-arrow" aria-hidden="true">
-          ↗
-        </span>
+        <div className="learning-module-body">
+          <div className="learning-module-meta">
+            <span className={`learning-module-category subject-${module.subject}`}>
+              {getModuleSubjectLabel(module)}
+            </span>
+            {explored && <span className="learning-module-explored">✓ 已探索</span>}
+          </div>
+          <h3>{module.name}</h3>
+          <p>{module.description}</p>
+          <span className="learning-module-action">
+            打开模块 <span aria-hidden="true">↗</span>
+          </span>
+        </div>
       </Link>
       <FavoriteButton module={module} favorite={favorite} onToggle={onToggleFavorite} />
     </article>
@@ -665,6 +467,7 @@ function Home() {
   const [filter, setFilter] = useState<ModuleFilter>('all')
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const { recent, favorites, toggleFavorite, clearProgress } = useLearningProgress()
+  const openPalette = usePaletteStore((state) => state.open)
   const masteryTopics = useMasteryTopics()
   const reviewEntries = useReviewStore((s) => s.entries)
   const weak = useMemo(() => weakTopics(masteryTopics, 3), [masteryTopics])
@@ -679,6 +482,7 @@ function Home() {
   const experimentCount = LEARNING_MODULES.filter((m) => m.category === 'experiment').length
 
   const favoriteSet = useMemo(() => new Set(favorites), [favorites])
+  const recentSet = useMemo(() => new Set(recent.map((entry) => entry.id)), [recent])
   const recentModules = useMemo(
     () =>
       recent
@@ -728,16 +532,6 @@ function Home() {
 
   return (
     <div className="home-container" id="home-top" ref={rootRef}>
-      <div className="home-ambient" aria-hidden="true">
-        <CelestialChart />
-        <span className="ambient-symbol ambient-integral">∫</span>
-        <span className="ambient-symbol ambient-sigma">Σ</span>
-        <span className="ambient-symbol ambient-pi">π</span>
-        <span className="ambient-symbol ambient-nabla">∇</span>
-        <span className="ambient-symbol ambient-phi">φ</span>
-        <span className="ambient-symbol ambient-euler">eⁱπ + 1 = 0</span>
-      </div>
-
       <div className="home-content">
         <nav className="home-topbar" aria-label="首页导航">
           <Link to="/" className="home-brand" aria-label="MathInsight 首页">
@@ -751,6 +545,15 @@ function Home() {
             <a href="#learning-modules">全部模块</a>
             <Link to="/hotspots">数说热点</Link>
           </div>
+          <button
+            type="button"
+            className="quick-search-button home-search-button"
+            onClick={openPalette}
+          >
+            <SearchIcon />
+            <span>搜索模块</span>
+            <kbd>⌘K</kbd>
+          </button>
           <span className="home-local-label">
             <span aria-hidden="true" /> 学习进度已云端同步
           </span>
@@ -785,8 +588,12 @@ function Home() {
                   从微积分开始
                 </Link>
               )}
-              <Link to="/hotspots" className="home-secondary-action">
-                数说热点 · 新闻里的数学 <span aria-hidden="true">↗</span>
+              <Link
+                to="/hotspots"
+                className="home-secondary-action"
+                title="数说热点 · 新闻里的数学"
+              >
+                数说热点 <span aria-hidden="true">↗</span>
               </Link>
             </div>
             <div className="home-hero-note">
@@ -796,27 +603,9 @@ function Home() {
             </div>
           </div>
 
-          <figure className="home-hero-figure" aria-hidden="true">
-            <div className="home-hero-board">
-              <div className="hero-board-topline">
-                <span>FIG. 01 — FUNCTION EXPLORER</span>
-                <span className="hero-board-live">
-                  <i /> LIVE
-                </span>
-              </div>
-              <AnimatedFunctionChart />
-              <div className="hero-board-bottom">
-                <div>
-                  <span>当前观察</span>
-                  <code>f′(x) = lim ₕ→₀ [f(x+h)−f(x)]/h</code>
-                </div>
-                <span className="hero-board-badge">可视化直觉</span>
-              </div>
-            </div>
-            <figcaption className="hero-figure-caption">
-              <span>图 01</span> 一条曲线在一点附近的局部行为 · 切线即其最佳线性逼近
-            </figcaption>
-          </figure>
+          <div className="home-hero-figure">
+            <TangentEnvelope />
+          </div>
         </header>
 
         <TodaySection
@@ -845,6 +634,8 @@ function Home() {
           </div>
         </dl>
 
+        <MathBeautyPulse />
+
         <section className="subjects-section reveal" id="subjects" aria-labelledby="subjects-title">
           <SectionHeading
             eyebrow="§ 01 — 学科路径"
@@ -860,29 +651,23 @@ function Home() {
                   key={subject.id}
                   to={`/subject/${subject.id}`}
                   className="subject-card visible"
-                  style={
-                    {
-                      '--subject-color': subject.color,
-                      '--bg-gradient': subject.gradient,
-                    } as CSSProperties
-                  }
+                  style={{ '--subject-color': subject.color } as CSSProperties}
                 >
-                  <div className="subject-card-top">
-                    <div className="card-icon" style={{ background: subject.gradient }}>
-                      <span>{subject.icon}</span>
-                    </div>
-                    <span className="subject-count">
-                      {String(modules.length).padStart(2, '0')} 个实验
-                    </span>
+                  <div className="specimen subject-specimen">
+                    <SpecimenFigure kind={SUBJECT_FIGURES[subject.id]} />
                   </div>
                   <div className="card-content">
                     <div className="card-header">
                       <h2 className="card-title">{subject.name}</h2>
                       <span className="card-subtitle">{subject.englishName}</span>
+                      <span className="subject-count">
+                        {String(modules.length).padStart(2, '0')} 个实验
+                      </span>
                     </div>
-                    <div className="card-formula">
-                      <code>{subject.formula}</code>
-                    </div>
+                    <div
+                      className="card-formula"
+                      dangerouslySetInnerHTML={{ __html: renderLatex(subject.formulaTex) }}
+                    />
                     <p className="card-description">{subject.description}</p>
                     <div className="card-modules">
                       {modules.slice(0, 4).map((module) => (
@@ -934,9 +719,13 @@ function Home() {
                 <span className="continue-label">
                   <ClockIcon /> 上次学习
                 </span>
-                <span className="continue-primary-icon" aria-hidden="true">
-                  {latestModule.icon}
-                </span>
+                <div className="specimen continue-specimen">
+                  {latestModule.id === 'world-2d' ? (
+                    <World2DScene />
+                  ) : (
+                    <SpecimenFigure kind={latestModule.id} />
+                  )}
+                </div>
                 <strong>{latestModule.name}</strong>
                 <p>{latestModule.description}</p>
                 <span className="continue-action">
@@ -990,7 +779,9 @@ function Home() {
               description="根据 2D 数学小镇的答题记录自动识别，点击即可回到对应实验或进入题库练习。"
               id="diagnostic-title"
             />
-            <Link to="/world-2d" className="diagnostic-link">去小镇修炼 →</Link>
+            <Link to="/world-2d" className="diagnostic-link">
+              去小镇修炼 →
+            </Link>
           </div>
           {weak.length > 0 ? (
             <div className="diagnostic-grid">
@@ -1026,7 +817,11 @@ function Home() {
           )}
         </section>
 
-        <section className="modules-explorer reveal" id="learning-modules" aria-labelledby="modules-title">
+        <section
+          className="modules-explorer reveal"
+          id="learning-modules"
+          aria-labelledby="modules-title"
+        >
           <SectionHeading
             eyebrow="§ 04 — 模块探索"
             title="找到此刻想弄懂的问题"
@@ -1115,6 +910,7 @@ function Home() {
                         key={module.id}
                         module={module}
                         favorite={favoriteSet.has(module.id)}
+                        explored={recentSet.has(module.id)}
                         onToggleFavorite={toggleFavorite}
                       />
                     ))}
@@ -1128,12 +924,13 @@ function Home() {
                     <h3>学习工具与数学世界</h3>
                     <span>{featureResults.length} 个入口</span>
                   </div>
-                  <div className="feature-cta-grid">
+                  <div className="learning-modules-grid">
                     {featureResults.map((module) => (
-                      <FeatureCard
+                      <ModuleCard
                         key={module.id}
                         module={module}
                         favorite={favoriteSet.has(module.id)}
+                        explored={recentSet.has(module.id)}
                         onToggleFavorite={toggleFavorite}
                       />
                     ))}

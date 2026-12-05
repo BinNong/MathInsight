@@ -946,7 +946,8 @@ class CalculusService:
                     except (TypeError, ValueError):
                         approximation = 0.0
 
-                error = abs(approximation - exact_value) if exact_value is not None else 0
+                # 精确值不可得时必须给 None：写成 0 会让收敛图画出一条「完美收敛」的假曲线
+                error = abs(approximation - exact_value) if exact_value is not None else None
                 errors.append({'n': n, 'error': error})
 
             results[method] = {

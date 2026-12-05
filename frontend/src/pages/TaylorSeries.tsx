@@ -5,6 +5,7 @@ import { taylorApi, TaylorRequest, TaylorData, TaylorEvaluateData } from '../ser
 import { debounce } from '../utils/timing'
 import { isValidFunctionExpression } from '../utils/math'
 import { extendDomain } from '../utils/plot'
+import { axisWithView, readViewRange, type ViewRange } from '../utils/viewRange'
 import PageHeader from '../components/PageHeader'
 import ControlPanel from '../components/ControlPanel'
 import VisualizationCard from '../components/VisualizationCard'
@@ -98,6 +99,13 @@ export default function TaylorSeries() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [currentRange, setCurrentRange] = useState<[number, number]>([-6, 6])
+  // 用户当前的缩放 / 平移视图：增删阶数、重新取数都保留它
+  const [viewRange, setViewRange] = useState<ViewRange | null>(null)
+
+  // 换题目（函数 / 展开点）时回到自动定标
+  useEffect(() => {
+    setViewRange(null)
+  }, [request.function, request.x0])
   const [isUpdating, setIsUpdating] = useState(false)
   const [isAnimating, setIsAnimating] = useState(false)
   const [animationOrder, setAnimationOrder] = useState(0)
@@ -447,18 +455,10 @@ export default function TaylorSeries() {
         text: `泰勒展开: ${request.function} 在 x₀ = ${taylorData.x0}`,
         font: { size: 15 },
       },
-      xaxis: {
-        title: { text: 'x' },
-        autorange: true,
-        zeroline: true,
-        showspikes: false,
-      },
-      yaxis: {
-        title: { text: 'y' },
-        autorange: true,
-        zeroline: true,
-        showspikes: false,
-      },
+      // uirevision + 受控 range：增删阶数、重新取数时保留用户的缩放与平移
+      uirevision: `taylor-${request.function}-${request.x0}`,
+      xaxis: axisWithView({ title: { text: 'x' }, zeroline: true, showspikes: false }, viewRange?.x),
+      yaxis: axisWithView({ title: { text: 'y' }, zeroline: true, showspikes: false }, viewRange?.y),
       showlegend: true,
       legend: { x: 0.02, y: 0.98, font: { size: 11 } },
       dragmode: 'pan',
@@ -466,7 +466,7 @@ export default function TaylorSeries() {
       autosize: true,
       shapes,
     }
-  }, [taylorData, request.function, currentRange])
+  }, [taylorData, request.function, request.x0, currentRange, viewRange])
 
   const getCurrentFormula = (): string => {
     if (!taylorData || !displayOrders.has(currentOrder)) return ''
@@ -627,7 +627,12 @@ export default function TaylorSeries() {
                     data={plotData}
                     layout={layout}
                     config={{ responsive: true, scrollZoom: true }}
-                    onRelayout={handleRelayout}
+                    onRelayout={(event: any) => {
+                      const next = readViewRange(event, viewRange)
+                      if (next === 'reset') setViewRange(null)
+                      else if (next) setViewRange(next)
+                      handleRelayout(event)
+                    }}
                     style={{ width: '100%', height: '100%' }}
                   />
                 </div>

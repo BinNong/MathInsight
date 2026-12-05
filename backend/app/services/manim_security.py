@@ -52,6 +52,18 @@ _DANGEROUS_NAMES = {
     "exit",
     "quit",
     "help",
+    # 反射类内置：getattr(np, 'loadtxt') 可绕开属性名黑名单
+    "getattr",
+    "setattr",
+    "delattr",
+    "vars",
+    "globals",
+    "locals",
+    "dir",
+    "type",
+    "breakpoint",
+    # 注意：super 不在黑名单内 —— super().__init__() 是 Manim 自定义场景的常见写法，
+    # 且它本身不构成逃逸（真正的跳板 __class__/__subclasses__/__globals__ 已单独拦截）。
 }
 
 # 危险的属性访问（obj.attr 中的 attr）
@@ -87,6 +99,66 @@ _DANGEROUS_ATTRIBUTES = {
     "read",
     "write",
     "close",
+    # numpy 的文件 / 动态库 / 进程接口：白名单允许 import numpy，
+    # 但这些成员等价于任意文件读写与命令执行，必须单独拦截。
+    "load",
+    "loadtxt",
+    "genfromtxt",
+    "fromfile",
+    "memmap",
+    "save",
+    "savez",
+    "savez_compressed",
+    "savetxt",
+    "tofile",
+    "dump",
+    "load_library",
+    "ctypeslib",
+    "cdll",
+    "pydll",
+    "CDLL",
+    "PyDLL",
+    "dlopen",
+    "find_library",
+    "execl",
+    "execlp",
+    "execv",
+    "execve",
+    "execvp",
+    "spawnl",
+    "spawnv",
+    "spawnve",
+    "syscall",
+    "urlopen",
+    "urlretrieve",
+}
+
+# 危险的双下划线属性/名称：__class__/__bases__/__subclasses__ 等是沙箱逃逸的常用跳板。
+# 刻意不拦 __init__/__name__/__doc__，避免误伤 super().__init__() 这类正常写法。
+_DANGEROUS_DUNDERS = {
+    "__class__",
+    "__bases__",
+    "__base__",
+    "__subclasses__",
+    "__mro__",
+    "__globals__",
+    "__builtins__",
+    "__dict__",
+    "__getattribute__",
+    "__getattr__",
+    "__setattr__",
+    "__delattr__",
+    "__init_subclass__",
+    "__reduce__",
+    "__reduce_ex__",
+    "__code__",
+    "__closure__",
+    "__func__",
+    "__self__",
+    "__module__",
+    "__loader__",
+    "__spec__",
+    "__import__",
 }
 
 # 正则快速初筛规则（保留作为第一道防线）
@@ -101,6 +173,7 @@ _CODE_BLACKLIST_PATTERNS = [
     r"\bfile\s*\(",
     r"\binput\s*\(",
     r"\braw_input\s*\(",
+    r"\b(getattr|setattr|delattr|vars|globals|locals)\s*\(",
 ]
 
 
@@ -136,6 +209,13 @@ class _SecurityVisitor(ast.NodeVisitor):
         line = getattr(node, "lineno", 0)
         self.issues.append(f"{message} (line {line})")
 
+    def _check_imported_name(self, name: str, node: ast.AST):
+        """拦截 import numpy.ctypeslib / from numpy import loadtxt 这类绕过。"""
+        for part in name.split("."):
+            if part in _DANGEROUS_ATTRIBUTES or part in _DANGEROUS_NAMES or part in _DANGEROUS_DUNDERS:
+                self._add_issue(f"禁止导入危险名称 '{name}'", node)
+                return
+
     def visit_Import(self, node: ast.Import):
         for alias in node.names:
             base = alias.name.split(".")[0]
@@ -143,6 +223,8 @@ class _SecurityVisitor(ast.NodeVisitor):
                 self._add_issue(f"禁止导入模块 '{alias.name}'", node)
             elif not _module_allowed(alias.name):
                 self._add_issue(f"不允许导入模块 '{alias.name}'", node)
+            else:
+                self._check_imported_name(alias.name, node)
         self.generic_visit(node)
 
     def visit_ImportFrom(self, node: ast.ImportFrom):
@@ -152,6 +234,9 @@ class _SecurityVisitor(ast.NodeVisitor):
             self._add_issue(f"禁止从模块 '{module}' 导入", node)
         elif module and not _module_allowed(module):
             self._add_issue(f"不允许从模块 '{module}' 导入", node)
+        else:
+            for alias in node.names:
+                self._check_imported_name(alias.name, node)
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call):
@@ -167,13 +252,18 @@ class _SecurityVisitor(ast.NodeVisitor):
     def visit_Attribute(self, node: ast.Attribute):
         if node.attr in _DANGEROUS_ATTRIBUTES:
             self._add_issue(f"禁止访问危险属性 '{node.attr}'", node)
+        elif node.attr in _DANGEROUS_DUNDERS:
+            self._add_issue(f"禁止访问危险双下划线属性 '{node.attr}'", node)
         self.generic_visit(node)
 
     def visit_Name(self, node: ast.Name):
         # 禁止单独出现 eval/exec/open 等名称作为值使用
         # 但允许局部变量/参数重名（虽然也不建议，但这里只拦截全局危险内置名）
-        if node.id in _DANGEROUS_NAMES and isinstance(node.ctx, ast.Load):
-            self._add_issue(f"禁止引用危险名称 '{node.id}'", node)
+        if isinstance(node.ctx, ast.Load):
+            if node.id in _DANGEROUS_NAMES:
+                self._add_issue(f"禁止引用危险名称 '{node.id}'", node)
+            elif node.id in _DANGEROUS_DUNDERS:
+                self._add_issue(f"禁止引用危险双下划线名称 '{node.id}'", node)
         self.generic_visit(node)
 
     def visit_Subscript(self, node: ast.Subscript):

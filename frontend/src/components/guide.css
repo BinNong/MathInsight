@@ -1,0 +1,431 @@
+/* =====================================================
+   新手引导：任务卡、悬浮提示、图例说明、严格定义
+   ===================================================== */
+
+/* ---------- 悬浮提示 ---------- */
+.hover-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: help;
+  outline: none;
+}
+
+.hover-tip-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--rule);
+  background: var(--paper-2);
+  color: var(--ink-3);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.hover-tip-bubble {
+  position: absolute;
+  z-index: 40;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(320px, 80vw);
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-md);
+  background: var(--slate);
+  color: var(--chalk);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--transition-fast);
+}
+
+.hover-tip:hover .hover-tip-bubble,
+.hover-tip:focus-visible .hover-tip-bubble,
+.hover-tip.pinned .hover-tip-bubble {
+  opacity: 1;
+  visibility: visible;
+}
+
+.hover-tip:focus-visible {
+  box-shadow: var(--ring);
+  border-radius: var(--radius-sm);
+}
+
+/* 控件区的悬浮提示：跟随控件定位，不拦截鼠标 */
+.control-tip {
+  position: fixed;
+  z-index: 60;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-md);
+  background: var(--slate);
+  color: var(--chalk);
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
+}
+
+.control-tip.bottom {
+  transform: translateY(0);
+}
+
+.control-tip.top {
+  transform: translateY(-100%);
+}
+
+/* ---------- 新手引导任务卡 ---------- */
+.guide-card {
+  margin: var(--space-5) auto 0;
+  max-width: 1800px;
+  width: calc(100% - var(--space-10));
+  background: var(--paper-card);
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--primary);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  overflow: visible;
+}
+
+.guide-card.collapsed {
+  border-left-width: 1px;
+}
+
+.guide-card-header {
+  padding: var(--space-4) var(--space-5) var(--space-2);
+}
+
+.guide-card-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.guide-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.guide-card-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.guide-progress {
+  margin-left: auto;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.guide-card-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.guide-card-toggle:hover {
+  background: var(--paper-2);
+}
+
+.guide-collapsed-text {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.guide-toggle-hint {
+  margin-left: auto;
+  font-size: 0.8125rem;
+  color: var(--primary);
+}
+
+.guide-headline {
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-serif);
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.guide-card-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: var(--space-5);
+  padding: 0 var(--space-5) var(--space-5);
+}
+
+.guide-intro p {
+  margin: 0 0 var(--space-3);
+  font-size: 0.9375rem;
+  line-height: 1.75;
+  color: var(--text-secondary);
+}
+
+.guide-intro p:last-child {
+  margin-bottom: 0;
+}
+
+.guide-block + .guide-block {
+  margin-top: var(--space-4);
+}
+
+.guide-block-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.guide-prereq-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-prereq {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--rule-light);
+  border-radius: var(--radius-pill);
+  background: var(--paper);
+}
+
+.guide-prereq-name {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  border-bottom: 1px dotted var(--rule-strong);
+}
+
+.guide-prereq-link {
+  font-size: 0.75rem;
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.guide-prereq-link:hover {
+  text-decoration: underline;
+}
+
+.guide-task-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.guide-task {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--rule-light);
+  border-radius: var(--radius-lg);
+  background: var(--paper);
+}
+
+.guide-task.done {
+  background: var(--success-subtle);
+  border-color: rgba(60, 107, 79, 0.25);
+}
+
+.guide-task-main {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  flex: 1;
+  cursor: pointer;
+}
+
+.guide-task-main input[type='checkbox'] {
+  margin-top: 0.25rem;
+  accent-color: var(--primary);
+  flex-shrink: 0;
+}
+
+.guide-task-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  border-radius: var(--radius-pill);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.guide-task-text {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.guide-task.done .guide-task-text {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+/* ---------- 图上元素说明条 ---------- */
+.guide-readouts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0 2px;
+}
+
+.guide-readouts-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.guide-readouts-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-readout {
+  display: inline-flex;
+}
+
+.guide-readout .hover-tip {
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--rule-light);
+  border-radius: var(--radius-pill);
+  background: var(--paper);
+}
+
+.guide-readout-swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
+  border: 1px solid rgba(28, 26, 23, 0.25);
+  background: var(--ink-3);
+  flex-shrink: 0;
+}
+
+.guide-readout-name {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+}
+
+/* ---------- 严格定义（说明栏最后一块） ---------- */
+.guide-definition {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-xl);
+  background: var(--paper-card);
+  box-shadow: var(--shadow-card);
+}
+
+.guide-definition-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  cursor: pointer;
+  list-style: none;
+}
+
+.guide-definition-summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide-definition-title {
+  font-family: var(--font-serif);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.guide-definition-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.guide-definition-body {
+  padding: 0 var(--space-5) var(--space-5);
+}
+
+.guide-definition-body p {
+  margin: 0 0 var(--space-3);
+  font-size: 0.875rem;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.guide-definition-formula {
+  margin: var(--space-3) 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  overflow-x: auto;
+  font-size: 0.9375rem;
+}
+
+.guide-definition-note {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--rule);
+  color: var(--text-muted) !important;
+}
+
+@media (max-width: 960px) {
+  .guide-card-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .guide-progress {
+    margin-left: 0;
+  }
+}

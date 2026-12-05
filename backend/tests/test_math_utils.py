@@ -83,3 +83,42 @@ class TestComputeDeltaForEpsilon:
     def test_quadratic_function(self):
         delta = compute_delta_for_epsilon('x**2', 2, 4, 1.0, [0, 4])
         assert delta > 0
+
+
+class TestExpressionComplexityBudget:
+    """常量折叠炸弹必须在求值前被拒绝。
+
+    9**9**9 会在 parse_expr(evaluate=True) 内部构造 3.8 亿位整数；
+    单 worker 部署下一次请求即可占满整个进程。
+    """
+
+    @pytest.mark.parametrize("expr", [
+        "9**9**9",
+        "9**9**7",
+        "10**10**10",
+        "9**9**9**2",
+        "2**100000",
+        "9^9^9",
+    ])
+    def test_pow_bomb_rejected_fast(self, expr):
+        import time
+
+        start = time.monotonic()
+        with pytest.raises(ValueError):
+            _safe_parse(expr)
+        assert time.monotonic() - start < 2.0
+
+    @pytest.mark.parametrize("expr", [
+        "x**2",
+        "sin(x)/x",
+        "2**10",
+        "x**x",
+        "2**x",
+        "exp(-x**2)",
+        "sqrt(x)+1",
+        "(x**2-4)/(x-2)",
+        "x**2+y**2+z**2",
+        "2*x**3-5*x+1",
+    ])
+    def test_normal_expressions_still_parse(self, expr):
+        assert _safe_parse(expr) is not None

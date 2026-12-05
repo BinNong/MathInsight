@@ -372,6 +372,368 @@ function OscillatorSync({ frame, accent }: { frame: number; accent: string }) {
 }
 
 /**
+ * AEB 刹车专属场景：具象汽车 + 前方静止车辆 + 距离标尺。
+ * 运动由场景帧驱动，车轮转速随减速变慢；画面只放物体与关键数字，正文交给字幕条。
+ */
+function BrakeScene({ frame, durationFrames, accent, ink, soft }: {
+  frame: number; durationFrames: number; accent: string; ink: string; soft: string
+}) {
+  const W = 1140
+  const H = 400
+  const endFrame = Math.max(40, durationFrames * 0.9)
+  const p = clamp01((frame - 8) / Math.max(1, endFrame - 8))
+  // 轻缓减速：代表帧（中点）仍能看到明显车距与车速，而不是已经停稳
+  const eased = Math.pow(p, 1.25)
+  const carX = 900 - eased * 660
+  const spin = (carX - 900) / 26
+  const speed = Math.max(0, Math.round(130 * (1 - eased)))
+  const braking = p < 0.9
+  const gap = Math.max(12, carX - 176)
+  return (
+    <div style={{ position: 'relative', width: W, height: H }}>
+      <svg width={W} height={H}>
+        <defs>
+          <linearGradient id="brake-body" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={accent} />
+            <stop offset="100%" stopColor="#6B241B" />
+          </linearGradient>
+          <radialGradient id="brake-halo">
+            <stop offset="0%" stopColor={accent} stopOpacity="0.5" />
+            <stop offset="100%" stopColor={accent} stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* 路面与车道线 */}
+        <rect x={0} y={352} width={W} height={5} fill={soft} opacity={0.5} />
+        {[220, 440, 660, 880, 1080].map((x, i) => (
+          <rect key={i} x={x - eased * 300} y={361} width={92} height={3}
+            fill={soft} opacity={0.45} />
+        ))}
+
+        {/* 前方静止车辆（障碍目标） */}
+        <g transform="translate(52,262)">
+          <ellipse cx={62} cy={86} rx={86} ry={20} fill="url(#brake-halo)" />
+          <rect x={0} y={30} width={124} height={50} rx={10}
+            fill="#4A5568" stroke={soft} strokeWidth={2} />
+          <path d="M28 30 L42 8 H82 L96 30 Z" fill="#5C6B7A" stroke={soft} strokeWidth={2} />
+          <rect x={44} y={13} width={36} height={15} rx={3} fill="#BFD3DE" opacity={0.75} />
+          <circle cx={28} cy={81} r={15} fill="#1C2230" stroke={soft} strokeWidth={2} />
+          <circle cx={96} cy={81} r={15} fill="#1C2230" stroke={soft} strokeWidth={2} />
+          <text x={62} y={-6} textAnchor="middle" fontSize={14} fill={soft}
+            fontFamily={theme.fontSans}>静止目标车</text>
+        </g>
+
+        {/* 距离标尺：随车辆靠近实时缩短 */}
+        <line x1={176} y1={224} x2={carX} y2={224} stroke={accent} strokeWidth={2.5} />
+        <line x1={176} y1={215} x2={176} y2={233} stroke={accent} strokeWidth={2.5} />
+        <line x1={carX} y1={215} x2={carX} y2={233} stroke={accent} strokeWidth={2.5} />
+        <rect x={Math.min(430, 176 + gap / 2 - 104)} y={194} width={208} height={25} rx={8}
+          fill="#FBF7F2" opacity={0.94} />
+        <text x={Math.min(430, 176 + gap / 2)} y={212} textAnchor="middle"
+          fontSize={15} fill={accent} fontFamily={theme.fontSans}>
+          停车距离（示意）
+        </text>
+
+        {/* 主车：有体积的车身、车窗、车轮与刹车灯 */}
+        <g transform={`translate(${carX},244)`}>
+          <ellipse cx={96} cy={104} rx={132} ry={26} fill="url(#brake-halo)" />
+          <rect x={0} y={32} width={192} height={58} rx={14}
+            fill="url(#brake-body)" stroke={accent} strokeWidth={2.5} />
+          <path d="M40 32 L64 4 H128 L158 32 Z" fill={accent} stroke="#6B241B" strokeWidth={2} />
+          <rect x={68} y={10} width={52} height={18} rx={4} fill="#DCE8EE" opacity={0.82} />
+          <rect x={124} y={10} width={26} height={18} rx={4} fill="#DCE8EE" opacity={0.72} />
+          {[42, 150].map((wx, i) => (
+            <g key={i} transform={`translate(${wx},91)`}>
+              <circle r={20} fill="#1C2230" stroke={soft} strokeWidth={2} />
+              <circle r={8} fill="#8C99A6" />
+              {[0, 60, 120].map((deg) => (
+                <line key={deg} x1={-13} y1={0} x2={13} y2={0}
+                  stroke="#C8D2DB" strokeWidth={2} transform={`rotate(${deg + spin})`} />
+              ))}
+            </g>
+          ))}
+          <rect x={184} y={46} width={9} height={18} rx={3}
+            fill={braking ? '#FF3B30' : '#7A2A22'}
+            opacity={braking ? 0.95 : 0.5}
+            style={braking ? { filter: 'drop-shadow(0 0 12px #FF3B30)' } : undefined} />
+        </g>
+
+        {/* 关键数字：不重复旁白整句，只给两个锚点与实时车速 */}
+        <text x={1060} y={64} textAnchor="end" fontSize={19} fill={soft}
+          fontFamily={theme.fontSans}>教学示意 · a=8 m/s² · t₀=0.3 s</text>
+        <text x={1060} y={112} textAnchor="end" fontSize={48} fontWeight={700}
+          fill={accent} fontFamily={theme.fontSans}>{speed} km/h</text>
+        <text x={56} y={396} fontSize={15} fill={ink} fontFamily={theme.fontSans}>
+          80 km/h → 37.5 m　｜　130 km/h → 92.3 m
+        </text>
+      </svg>
+    </div>
+  )
+}
+
+/**
+ * 足球/泊松专属场景：具象足球（球面渐变+拼块+旋转）飞向立体球门，
+ * 旁附比分概率小矩阵与两个 λ 锚点。只放物体与关键数字，正文交给字幕条。
+ */
+function FootballScene({ frame, durationFrames, accent, ink, soft }: {
+  frame: number; durationFrames: number; accent: string; ink: string; soft: string
+}) {
+  const W = 1140
+  const H = 400
+  const p = clamp01((frame - 8) / Math.max(1, durationFrames * 0.86 - 8))
+  const ease = p * p * (3 - 2 * p)
+  const ballX = 210 + ease * 500
+  const ballY = 262 - Math.sin(ease * Math.PI) * 78
+  const spin = ease * 620
+  const hit = p > 0.9
+  // 教学示意复算：行=主队进球 0..2，列=客队进球 0..2
+  const grid = [
+    [8.05, 12.47, 9.67],
+    [7.80, 12.10, 9.38],
+    [3.79, 5.87, 4.55],
+  ]
+  const flat = grid.flat()
+  const gmax = Math.max(...flat)
+
+  return (
+    <div style={{ position: 'relative', width: W, height: H }}>
+      <svg width={W} height={H}>
+        <defs>
+          <radialGradient id="ball-body" cx="34%" cy="28%" r="72%">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="58%" stopColor="#E6E9E6" />
+            <stop offset="100%" stopColor="#8D9691" />
+          </radialGradient>
+          <radialGradient id="ball-glow">
+            <stop offset="0%" stopColor={accent} stopOpacity="0.42" />
+            <stop offset="100%" stopColor={accent} stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id="pitch" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#E9EFE4" />
+            <stop offset="100%" stopColor="#D3DFCD" />
+          </linearGradient>
+        </defs>
+
+        {/* 草坪与条纹：给具象物体一个可信的场地 */}
+        <rect x={0} y={326} width={W} height={H - 326} fill="url(#pitch)" />
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+          <rect key={i} x={i * 150} y={326} width={75} height={H - 326}
+            fill="#FFFFFF" opacity={0.22} />
+        ))}
+        <line x1={0} y1={326} x2={W} y2={326} stroke={soft} strokeWidth={2} opacity={0.55} />
+
+        {/* 射门轨迹：虚线抛物线，随球推进逐段显现 */}
+        {Array.from({ length: 26 }, (_, i) => {
+          const q = i / 25
+          if (q > p) return null
+          const x = 210 + q * 500
+          const y = 262 - Math.sin(q * Math.PI) * 78
+          return <circle key={i} cx={x} cy={y} r={2.4} fill={accent} opacity={0.35 + q * 0.4} />
+        })}
+
+        {/* 立体球门：门框 + 球网 + 支撑 */}
+        <g transform="translate(756,132)">
+          <ellipse cx={158} cy={198} rx={196} ry={26} fill="url(#ball-glow)" />
+          <rect x={0} y={0} width={316} height={194} rx={3}
+            fill="#FFFFFF" fillOpacity={0.14} stroke={soft} strokeWidth={5} />
+          {Array.from({ length: 11 }, (_, i) => (
+            <line key={`v${i}`} x1={i * 28.7} y1={3} x2={i * 28.7} y2={192}
+              stroke={soft} strokeWidth={1} opacity={0.52} />
+          ))}
+          {Array.from({ length: 7 }, (_, i) => (
+            <line key={`h${i}`} x1={3} y1={i * 28} x2={313} y2={i * 28}
+              stroke={soft} strokeWidth={1} opacity={0.52} />
+          ))}
+          <rect x={-7} y={0} width={14} height={194} rx={3} fill="#FFFFFF" stroke={soft} strokeWidth={2} />
+          <rect x={310} y={0} width={14} height={194} rx={3} fill="#FFFFFF" stroke={soft} strokeWidth={2} />
+          <line x1={0} y1={0} x2={316} y2={0} stroke="#FFFFFF" strokeWidth={10} />
+          <text x={158} y={-12} textAnchor="middle" fontSize={15} fill={soft}
+            fontFamily={theme.fontSans}>球门（具象示意）</text>
+        </g>
+
+        {/* 足球：球面渐变 + 深色拼块 + 自转，落门瞬间闪光 */}
+        <g transform={`translate(${ballX},${ballY})`}>
+          <ellipse cx={0} cy={54} rx={42} ry={11} fill={ink} opacity={0.16} />
+          <circle r={54} fill="url(#ball-glow)" />
+          <g transform={`rotate(${spin})`}>
+            <circle r={38} fill="url(#ball-body)" stroke={soft} strokeWidth={1.5} />
+            <polygon points="0,-15 14,-5 9,11 -9,11 -14,-5" fill="#37434C" opacity={0.92} />
+            <polygon points="-27,-20 -13,-28 -2,-16 -12,-7" fill="#37434C" opacity={0.88} />
+            <polygon points="27,-20 13,-28 2,-16 12,-7" fill="#37434C" opacity={0.88} />
+            <polygon points="-24,18 -10,9 -1,24 -16,30" fill="#37434C" opacity={0.82} />
+            <polygon points="24,18 10,9 1,24 16,30" fill="#37434C" opacity={0.82} />
+            <circle cx={-13} cy={-14} r={7} fill="#FFFFFF" opacity={0.42} />
+          </g>
+          {hit && <circle r={52} fill="none" stroke={accent} strokeWidth={3} opacity={0.75} />}
+        </g>
+
+        {/* 概率小矩阵：只放数字，不放与字幕重复的句子 */}
+        <g transform="translate(46,214)">
+          <text x={0} y={-10} fontSize={13} fill={soft} fontFamily={theme.fontSans}>
+            比分概率 · 教学示意（%）
+          </text>
+          {grid.map((row, i) => row.map((v, j) => {
+            const hot = i === 1 && j === 1
+            return (
+              <g key={`${i}-${j}`} transform={`translate(${j * 72},${i * 30})`}>
+                <rect width={66} height={26} rx={4}
+                  fill={accent} opacity={0.12 + (v / gmax) * 0.72}
+                  stroke={hot ? ink : 'none'} strokeWidth={hot ? 2 : 0} />
+                <text x={33} y={18} textAnchor="middle" fontSize={13}
+                  fill={hot ? '#FFFFFF' : ink} fontFamily={theme.fontSans}>{v.toFixed(1)}</text>
+              </g>
+            )
+          }))}
+          <text x={0} y={108} fontSize={12} fill={soft} fontFamily={theme.fontSans}>
+            行=主队　列=客队（0,1,2 球）
+          </text>
+        </g>
+
+        {/* 两个 λ 锚点：模型参数，不是完整旁白句子 */}
+        <text x={1094} y={62} textAnchor="end" fontSize={20} fill={soft} fontFamily={theme.fontSans}>
+          λ主 0.97　｜　λ客 1.55
+        </text>
+        <text x={1094} y={96} textAnchor="end" fontSize={16} fill={accent}
+          fontFamily={theme.fontSans}>P(1-1) ≈ 12.1%</text>
+      </svg>
+    </div>
+  )
+}
+
+/**
+ * 中性氢 21cm / 信噪比专属场景：具象的射电望远镜抛物面天线
+ * （碟面径向渐变+网格+馈源+支架，有体积感），旁附噪声中逐渐浮现的信号峰
+ * 与 3σ/5σ/6.2σ 阈值标线。只放物体与关键数字，正文交给字幕条。
+ */
+function SignalScene({ frame, durationFrames, accent, ink, soft }: {
+  frame: number; durationFrames: number; accent: string; ink: string; soft: string
+}) {
+  const W = 1140
+  const H = 400
+  const p = clamp01((frame - 8) / Math.max(1, durationFrames * 0.86 - 8))
+  const ease = p * p * (3 - 2 * p)
+  const grow = clamp01((frame - 20) / Math.max(1, durationFrames * 0.7 - 20))
+  // 抛物面天线的俯仰：缓慢转向信号来的方向
+  const tilt = -8 + ease * 16
+
+  // 噪声序列：确定性伪随机，信号峰在 x≈0.62 处随 grow 长出
+  const noise = Array.from({ length: 90 }, (_, i) => {
+    const x = i / 89
+    const r = keyedRandom('signal-noise', `i${i}`) * 2 - 1
+    const jitter = r * 8 + Math.sin(i * 0.7) * 3
+    const peak = Math.exp(-Math.pow((x - 0.62) / 0.055, 2)) * 118 * grow
+    return { x, y: 188 - jitter - peak }
+  })
+  const linePts = noise.map((v) => `${(v.x * 560).toFixed(1)},${v.y.toFixed(1)}`).join(' ')
+  const peakTopY = 188 - 118 * grow - 11
+  const peakX = 0.62 * 560
+
+  return (
+    <div style={{ position: 'relative', width: W, height: H }}>
+      <svg width={W} height={H}>
+        <defs>
+          <radialGradient id="dish-face" cx="36%" cy="30%" r="74%">
+            <stop offset="0%" stopColor="#E9EEF2" />
+            <stop offset="52%" stopColor="#9FB0BE" />
+            <stop offset="100%" stopColor="#415463" />
+          </radialGradient>
+          <radialGradient id="dish-glow">
+            <stop offset="0%" stopColor={accent} stopOpacity="0.5" />
+            <stop offset="100%" stopColor={accent} stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id="feed-mast" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#C8D2DB" />
+            <stop offset="100%" stopColor="#5A6B78" />
+          </linearGradient>
+        </defs>
+
+        {/* 具象射电望远镜：抛物面碟 + 径向筋 + 焦点馈源 + 基座 */}
+        <g transform="translate(868,172)">
+          <ellipse cx={0} cy={24} rx={212} ry={180} fill="url(#dish-glow)" />
+          {/* 基座与仰角支架 */}
+          <rect x={-34} y={182} width={68} height={118} rx={8}
+            fill="url(#feed-mast)" stroke={soft} strokeWidth={2} />
+          <rect x={-92} y={296} width={184} height={20} rx={6}
+            fill="#4B5A66" stroke={soft} strokeWidth={2} />
+          <circle cx={0} cy={184} r={22} fill="#6B7C88" stroke={soft} strokeWidth={2} />
+          {/* 碟面：椭圆填色 + 网格同心环 + 径向筋，制造抛物面体积感 */}
+          <g transform={`rotate(${tilt})`}>
+            <ellipse cx={0} cy={0} rx={196} ry={150}
+              fill="url(#dish-face)" stroke={soft} strokeWidth={3} />
+            {[0.28, 0.52, 0.74, 0.9].map((k) => (
+              <ellipse key={k} cx={0} cy={0} rx={196 * k} ry={150 * k}
+                fill="none" stroke="#415463" strokeWidth={1.2} opacity={0.5} />
+            ))}
+            {Array.from({ length: 12 }, (_, i) => {
+              const a = (i / 12) * Math.PI * 2
+              return <line key={i} x1={0} y1={0}
+                x2={Math.cos(a) * 196} y2={Math.sin(a) * 150}
+                stroke="#415463" strokeWidth={1.2} opacity={0.42} />
+            })}
+            {/* 焦点馈源 + 三脚支撑 */}
+            <line x1={-150} y1={120} x2={0} y2={-78} stroke={soft} strokeWidth={3} />
+            <line x1={150} y1={120} x2={0} y2={-78} stroke={soft} strokeWidth={3} />
+            <line x1={0} y1={150} x2={0} y2={-78} stroke={soft} strokeWidth={2.5} />
+            <rect x={-14} y={-96} width={28} height={40} rx={7}
+              fill={accent} stroke={soft} strokeWidth={2}
+              style={{ filter: `drop-shadow(0 0 12px ${accent})` }} />
+            <circle cx={0} cy={-80} r={9} fill="#F4E7D6" opacity={0.9} />
+          </g>
+          <text x={0} y={340} textAnchor="middle" fontSize={14} fill={soft}
+            fontFamily={theme.fontSans}>射电望远镜（具象示意）</text>
+        </g>
+
+        {/* 噪声中的信号峰：功率谱示意，随旁白逐渐长出 */}
+        <g transform="translate(40,150)">
+          <text x={0} y={-18} fontSize={13} fill={soft} fontFamily={theme.fontSans}>
+            功率谱 · 噪声里冒出的信号峰（教学示意）
+          </text>
+          {/* 基线 */}
+          <line x1={0} y1={190} x2={580} y2={190} stroke={soft} strokeWidth={1.5} opacity={0.6} />
+          {/* 3σ / 5σ 阈值参考线 */}
+          {[64, 94].map((y, i) => (
+            <g key={i}>
+              <line x1={0} y1={y} x2={580} y2={y}
+                stroke={soft} strokeWidth={1} strokeDasharray="5 5" opacity={0.4} />
+              <text x={584} y={y + 4} fontSize={11} fill={soft}
+                fontFamily={theme.fontSans}>{i === 0 ? '3σ' : '5σ'}</text>
+            </g>
+          ))}
+          {/* 噪声 + 信号曲线 */}
+          <polyline points={linePts} fill="none" stroke={accent} strokeWidth={2.6}
+            strokeLinejoin="round" strokeLinecap="round" />
+          {/* 6.2σ 峰顶标注 */}
+          {grow > 0.45 && (
+            <g>
+              <line x1={peakX} y1={peakTopY - 4} x2={peakX} y2={peakTopY - 26}
+                stroke={accent} strokeWidth={2} />
+              <text x={peakX} y={peakTopY - 34} textAnchor="middle"
+                fontSize={22} fontWeight={700} fill={accent}
+                fontFamily={theme.fontSans}>6.2σ</text>
+            </g>
+          )}
+        </g>
+
+        {/* 关键数字锚点：移到左上深色背景块，避开天线碟面与底部字幕条，保证可读 */}
+        <g transform="translate(40,36)">
+          <rect x={-10} y={-16} width={500} height={92} rx={10}
+            fill="#0B1020" opacity={0.72} stroke={soft} strokeWidth={1} strokeOpacity={0.3} />
+          <text x={0} y={6} fontSize={18} fill="#E8EDF2" fontFamily={theme.fontSans}>
+            21 cm · 红移 0.42 · 236 平方度
+          </text>
+          <text x={0} y={34} fontSize={16} fill={accent} fontFamily={theme.fontSans}>
+            p ≈ 2.8×10⁻¹⁰ ｜ 约 35 亿次一遇
+          </text>
+          <text x={0} y={62} fontSize={13} fill="#C6D0D8" fontFamily={theme.fontSans}>
+            四组子集互相关 → 噪声约按 1/√4 收缩（教学示意）
+          </text>
+        </g>
+      </svg>
+    </div>
+  )
+}
+
+/**
  * 连续镜头：同一颗红矮星始终在画面右侧，从特写缓缓拉远，
  * 依次经历「静止 → 径向摆动 → 摆动轨迹化作波形 → 波形上拟合曲线」。
  * 三个天文场景共用它，星球的身份/位置/自转/动作由全局时间统一驱动，
@@ -504,6 +866,132 @@ function ContinuityScene({ globalTime, stage, T }: {
           fill={T.inkSoft} fontFamily={T.fontSans}>
           {fitP > 0 ? '观测点 + 拟合曲线' : 'v(t)'}
         </text>
+      </svg>
+    </div>
+  )
+}
+
+/** 电磁衍射神经网络芯片：具象芯片 + 三层可编程相位板 + 波前穿过（教学示意） */
+function DiffractionScene({ frame, durationFrames, accent, ink, soft }: {
+  frame: number; durationFrames: number; accent: string; ink: string; soft: string
+}) {
+  const W = 1140
+  const H = 380
+  const p = clamp01((frame - 6) / Math.max(1, durationFrames * 0.85 - 6))
+  const phase = frame * 0.055
+  // 入射波前：正弦曲线随帧推进，表现"波在飞"
+  const incoming = (y0: number, amp: number, k: number) =>
+    Array.from({ length: 64 }, (_, i) => {
+      const x = 12 + (398 - 12) * i / 63
+      const y = y0 + Math.sin(i * 0.33 - phase * k) * amp * (0.45 + 0.55 * p)
+      return `${x.toFixed(1)},${y.toFixed(1)}`
+    }).join(' ')
+  // 出射波前：穿过三层后振幅被"整形成"受控波形
+  const outgoing = Array.from({ length: 40 }, (_, i) => {
+    const x = 580 + (686 - 580) * i / 39
+    const y = 212 + Math.sin(i * 0.42 - phase * 1.5) * (11 + 15 * (1 - p))
+    return `${x.toFixed(1)},${y.toFixed(1)}`
+  }).join(' ')
+
+  return (
+    <div style={{ position: 'relative', width: W, height: H }}>
+      <svg width={W} height={H}>
+        <defs>
+          <linearGradient id="chip-body" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#4C5A66" />
+            <stop offset="48%" stopColor="#27333E" />
+            <stop offset="100%" stopColor="#141D26" />
+          </linearGradient>
+          <linearGradient id="chip-top" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#8FA2B1" />
+            <stop offset="100%" stopColor="#3B4B58" />
+          </linearGradient>
+          <linearGradient id="plate-face" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#9C3B2E" stopOpacity="0.90" />
+            <stop offset="100%" stopColor="#2C6E8F" stopOpacity="0.72" />
+          </linearGradient>
+          <radialGradient id="chip-glow">
+            <stop offset="0%" stopColor={accent} stopOpacity="0.42" />
+            <stop offset="100%" stopColor={accent} stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* 入射波前 */}
+        <g transform="translate(0,0)">
+          {[174, 210, 246, 282].map((y, i) => (
+            <polyline key={i} points={incoming(y, 15 + i * 2, 1 + i * 0.18)}
+              fill="none" stroke="#2C6E8F" strokeWidth={2.4}
+              strokeLinecap="round" opacity={0.52 + 0.1 * i} />
+          ))}
+          <text x={14} y={140} fontSize={13} fill={soft} fontFamily={theme.fontSans}>
+            入射波前 x（复振幅向量）
+          </text>
+        </g>
+
+        {/* 三层可编程相位板：每块板上的点阵就是可训练矩阵的元素 */}
+        {[0, 1, 2].map((layer) => (
+          <g key={layer} transform={`translate(${400 + layer * 76},128) skewY(-6)`}>
+            <rect x={0} y={0} width={34} height={176} rx={5}
+              fill="url(#plate-face)" stroke={soft} strokeWidth={1.6} />
+            {Array.from({ length: 4 }, (_, col) =>
+              Array.from({ length: 9 }, (_, row) => {
+                const op = 0.25 + 0.65 * Math.abs(Math.sin(row * 0.7 + col * 0.9 + layer + phase))
+                return <circle key={`${col}-${row}`} cx={7 + col * 7} cy={12 + row * 19}
+                  r={2.6} fill="#F4E7D6" opacity={op} />
+              })
+            )}
+            <text x={17} y={196} textAnchor="middle" fontSize={12} fill={soft}
+              fontFamily={theme.fontSans}>D{layer + 1}</text>
+          </g>
+        ))}
+
+        {/* 出射波前：穿过板子后被整形成受控波形 */}
+        <polyline points={outgoing} fill="none" stroke={accent} strokeWidth={3}
+          strokeLinecap="round" />
+        <text x={578} y={176} fontSize={13} fill={soft} fontFamily={theme.fontSans}>
+          y = P·D₃·D₂·D₁·x
+        </text>
+
+        {/* 具象芯片：立体机身 + 引脚 + 矩阵点阵 + 辉光 */}
+        <g transform="translate(700,84)">
+          <ellipse cx={170} cy={160} rx={230} ry={180} fill="url(#chip-glow)" />
+          <rect x={0} y={62} width={300} height={190} rx={14}
+            fill="url(#chip-body)" stroke={soft} strokeWidth={2.4} />
+          <polygon points={`0,62 56,20 356,20 300,62`}
+            fill="url(#chip-top)" stroke={soft} strokeWidth={2} />
+          {Array.from({ length: 11 }, (_, i) => (
+            <g key={i}>
+              <rect x={16 + i * 26} y={252} width={12} height={22} rx={3} fill="#C8D2DB" />
+              <rect x={302} y={76 + i * 15} width={20} height={7} rx={2} fill="#C8D2DB" />
+            </g>
+          ))}
+          {Array.from({ length: 5 }, (_, row) =>
+            Array.from({ length: 8 }, (_, col) => (
+              <rect key={`${row}-${col}`} x={20 + col * 34} y={92 + row * 28}
+                width={22} height={18} rx={3}
+                fill={accent} opacity={0.18 + 0.62 * Math.abs(Math.sin(col * 0.8 + row * 0.6 + phase * 0.6))} />
+            ))
+          )}
+          <text x={150} y={242} textAnchor="middle" fontSize={18} fill="#F4E7D6"
+            fontFamily={theme.fontSans}>26.5 × 16.8 mm²</text>
+          <text x={178} y={316} textAnchor="middle" fontSize={13} fill={soft}
+            fontFamily={theme.fontSans}>电磁衍射神经网络芯片（具象示意）</text>
+        </g>
+
+        {/* 关键数字锚点：统一放左上深色块，避开浅色物体与底部字幕条 */}
+        <g transform="translate(24,14)">
+          <rect x={-8} y={-12} width={530} height={98} rx={10}
+            fill="#0B1020" opacity={0.76} stroke={soft} strokeWidth={1} strokeOpacity={0.3} />
+          <text x={4} y={12} fontSize={18} fill="#E8EDF2" fontFamily={theme.fontSans}>
+            26.5 × 16.8 mm² ｜ 计算延迟 2.05 ns
+          </text>
+          <text x={4} y={40} fontSize={16} fill="#F0A78C" fontFamily={theme.fontSans}>
+            每瓦每秒约 8.3×10¹¹ 次运算（报道值）
+          </text>
+          <text x={4} y={68} fontSize={13} fill="#C6D0D8" fontFamily={theme.fontSans}>
+            每层相位板 = 一个可训练矩阵（教学示意）
+          </text>
+        </g>
       </svg>
     </div>
   )
@@ -705,6 +1193,57 @@ export function SceneView({ scene, branch, category, liveLines, activeWords, vis
               {scene.title}
             </div>
             <LifterScene frame={frame} accent={T.accent} ink={T.ink} soft={T.inkSoft} />
+          </>
+        )}
+
+        {/* AEB/刹车：具象汽车减速驶向静止目标车，距离标尺随速度缩短 */}
+        {scene.kind === 'brake' && (
+          <>
+            <div style={{ fontFamily: T.fontSerif, fontSize: 42, fontWeight: 600, color: T.ink,
+              marginBottom: 8 }}>
+              {scene.title}
+            </div>
+            <BrakeScene frame={frame} durationFrames={Math.max(60, (scene.end - scene.start) * 30)}
+              accent={accent} ink={T.ink} soft={T.inkSoft} />
+          </>
+        )}
+
+        {/* 足球/泊松：具象足球射向球门 + 概率矩阵，画面只给数字，正文交给字幕 */}
+        {scene.kind === 'football' && (
+          <>
+            <div style={{ fontFamily: T.fontSerif, fontSize: 42, fontWeight: 600, color: T.ink,
+              marginBottom: 8 }}>
+              {scene.title}
+            </div>
+            <FootballScene frame={frame}
+              durationFrames={Math.max(60, (scene.end - scene.start) * 30)}
+              accent={accent} ink={T.ink} soft={T.inkSoft} />
+          </>
+        )}
+
+        {/* 中性氢/信噪比：具象射电望远镜 + 噪声中浮现的信号峰，画面只给数字 */}
+        {scene.kind === 'signal' && (
+          <>
+            <div style={{ fontFamily: T.fontSerif, fontSize: 38, fontWeight: 600, color: T.ink,
+              marginBottom: 8 }}>
+              {scene.title}
+            </div>
+            <SignalScene frame={frame}
+              durationFrames={Math.max(60, (scene.end - scene.start) * 30)}
+              accent={accent} ink={T.ink} soft={T.inkSoft} />
+          </>
+        )}
+
+        {/* 电磁衍射芯片：具象芯片 + 相位板阵列 + 波前逐层穿过，画面只给数字与示意 */}
+        {scene.kind === 'diffraction' && (
+          <>
+            <div style={{ fontFamily: T.fontSerif, fontSize: 38, fontWeight: 600, color: T.ink,
+              marginBottom: 8 }}>
+              {scene.title}
+            </div>
+            <DiffractionScene frame={frame}
+              durationFrames={Math.max(60, (scene.end - scene.start) * 30)}
+              accent={accent} ink={T.ink} soft={T.inkSoft} />
           </>
         )}
 

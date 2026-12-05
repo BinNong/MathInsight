@@ -8,9 +8,17 @@ from flask import Blueprint, request, current_app
 from app import auth
 from app.auth_guard import TOKEN_COOKIE_NAME
 from app.config import Config
+from app.utils.rate_limit import rate_limit
 from app.utils.response import success_response, error_response
 
 auth_bp = Blueprint('auth', __name__)
+
+
+def _login_username_key() -> str:
+    """登录按用户名再限一层，避免换 IP 分布式爆破同一账号。"""
+    data = request.get_json(silent=True) or {}
+    username = str(data.get('username', '')).strip().lower()
+    return f'user:{username[:64]}'
 
 
 def _auth_payload(token: str, user: dict, status_code: int = 200):
@@ -29,6 +37,7 @@ def _auth_payload(token: str, user: dict, status_code: int = 200):
 
 
 @auth_bp.route('/register', methods=['POST'])
+@rate_limit(5, 60, scope='auth.register')
 def register():
     data = request.get_json(silent=True) or {}
     username = data.get('username', '')
@@ -49,6 +58,8 @@ def register():
 
 
 @auth_bp.route('/login', methods=['POST'])
+@rate_limit(10, 60, scope='auth.login')
+@rate_limit(5, 60, scope='auth.login.username', key_func=_login_username_key)
 def login():
     data = request.get_json(silent=True) or {}
     username = data.get('username', '')

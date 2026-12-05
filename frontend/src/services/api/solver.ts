@@ -37,6 +37,9 @@ export interface SolverResult {
   visualization_suggestions: VisualizationSuggestion[]
   answer_check?: StepCheck | null
   answer_verification?: StepVerification
+  /** 解答来源：llm = AI 讲解；local = 本地符号引擎（未配置密钥或 AI 不可用时的兜底） */
+  engine?: 'llm' | 'local'
+  engine_note?: string
 }
 
 export interface AnalyzeProblemRequest {

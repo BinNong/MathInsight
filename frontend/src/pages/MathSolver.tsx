@@ -6,6 +6,7 @@ import ControlPanel from '../components/ControlPanel'
 import VisualizationCard from '../components/VisualizationCard'
 import LoadingState from '../components/LoadingState'
 import ErrorState from '../components/ErrorState'
+import ManimErrorNotice from '../components/ManimErrorNotice'
 import VisualizationWorkspace from '../components/VisualizationWorkspace'
 import CollapsibleSection from '../components/CollapsibleSection'
 import { useManimTask } from '../hooks/useManimTask'
@@ -64,6 +65,25 @@ function getErrorMessage(err: unknown): string {
     if (response?.data?.error) return response.data.error
   }
   return '操作失败，请稍后重试'
+}
+
+/** 把后端 / 网络的原始报错换成学生看得懂的说明，不把报错原文直接甩到界面上 */
+function friendlyMessage(raw: string): string {
+  if (!raw) return '操作失败，请稍后重试'
+  if (raw.includes('未配置 LLM API 密钥') || raw.includes('尚未配置')) {
+    return 'AI 解题服务还没有配置（缺少 LLM 密钥）。系统会自动改用本地符号引擎，能解极限、导数、积分、泰勒展开、矩阵和方程；其它题型请换一种更标准的写法，或先去题库练习。'
+  }
+  if (raw.includes('暂时不可用')) return 'AI 服务暂时连不上，请稍后重试。'
+  if (raw.includes('过于频繁')) return '请求太频繁了，请等几秒再试。'
+  if (raw.includes('Network Error') || raw.toLowerCase().includes('timeout')) {
+    return '网络连接异常，请检查网络后重试。'
+  }
+  // 兜底：过长的原文（堆栈、日志）只留开头，避免整屏报错
+  return raw.length > 120 ? `${raw.slice(0, 120)}…` : raw
+}
+
+function toFriendlyError(err: unknown): string {
+  return friendlyMessage(getErrorMessage(err))
 }
 
 function DifficultyStars({ level }: { level: number }) {
@@ -128,7 +148,7 @@ function StepCard({
   hintLoading,
 }: StepCardProps) {
   return (
-    <div className={`solver-step-card ${isExpanded ? 'expanded' : ''}`}>
+    <div id={`solver-step-${step.index}`} className={`solver-step-card ${isExpanded ? 'expanded' : ''}`}>
       <button className="solver-step-header" onClick={onToggle}>
         <span className="solver-step-number">{step.index}</span>
         <span className="solver-step-title">{step.title}</span>
@@ -256,15 +276,20 @@ export default function MathSolver() {
       topic?: unknown
       name?: unknown
       subject?: unknown
+      problem?: unknown
     } | null
     const name = typeof context?.name === 'string' ? context.name.trim() : ''
-    if (!name) return
-    const contextKey = `${String(context?.topic ?? '')}:${name}`
+    // 题库等页面会直接带着题目过来（state.problem），此时不需要再「出一道题」
+    const incomingProblem = typeof context?.problem === 'string' ? context.problem.trim() : ''
+    if (!name && !incomingProblem) return
+    const contextKey = `${String(context?.topic ?? '')}:${name}:${incomingProblem}`
     if (contextHandledRef.current === contextKey) return
     contextHandledRef.current = contextKey
 
     clearSession(false)
-    setProblem(`请出一道围绕「${name}」的高等数学练习题，并给出分步解析。`)
+    setProblem(
+      incomingProblem || `请出一道围绕「${name}」的高等数学练习题，并给出分步解析。`
+    )
     const contextSubject = SUBJECT_OPTIONS.some((option) => option.value === context?.subject)
       ? (context?.subject as SolverSubject)
       : 'auto'
@@ -303,7 +328,7 @@ export default function MathSolver() {
     try {
       const response = await solverApi.analyze({ problem: problem.trim(), subject })
       if (!response.success || !response.data) {
-        setError(response.error || '题目分析失败')
+        setError(friendlyMessage(response.error || '题目分析失败'))
         return
       }
       setResult(response.data)
@@ -312,7 +337,7 @@ export default function MathSolver() {
         toggleStep(response.data.steps[0].index)
       }
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || '题目分析失败')
+      setError(toFriendlyError(err))
     } finally {
       setLoading(false)
     }
@@ -341,7 +366,7 @@ export default function MathSolver() {
         setHint(key, '暂时无法获取提示，请稍后重试。')
       }
     } catch (err: unknown) {
-      setHint(key, getErrorMessage(err) || '获取提示失败')
+      setHint(key, toFriendlyError(err))
     } finally {
       setHintLoading((prev) => ({ ...prev, [stepIndex]: false }))
     }
@@ -360,7 +385,7 @@ export default function MathSolver() {
         setSimilarProblems(response.data.problems)
       }
     } catch (err: unknown) {
-      setError(getErrorMessage(err) || '生成相似题失败')
+      setError(toFriendlyError(err))
     } finally {
       setSimilarLoading(false)
     }
@@ -397,7 +422,7 @@ export default function MathSolver() {
         addFollowUp({ role: 'assistant', text: '暂时无法回答，请换个方式提问。' })
       }
     } catch (err: unknown) {
-      addFollowUp({ role: 'assistant', text: getErrorMessage(err) || '追问失败' })
+      addFollowUp({ role: 'assistant', text: toFriendlyError(err) })
     } finally {
       setLoading(false)
     }
@@ -596,7 +621,7 @@ export default function MathSolver() {
                       </div>
                     )}
 
-                    {vizError && <ErrorState message={vizError} />}
+                    {vizError && <ManimErrorNotice error={vizError} />}
 
                     {videoUrl && (
                       <div className="solver-video-result">
@@ -719,7 +744,129 @@ export default function MathSolver() {
             )}
           </div>
         }
-        infoPanels={<></>}
+        infoPanels={
+          result ? (
+            <>
+              {/* 右侧面板：过去是空片段（<></>），学生只能看到报错；现在汇总解题要点 */}
+              <CollapsibleSection title="解题要点" defaultExpanded={true}>
+                <div className="solver-summary">
+                  <div className="solver-meta">
+                    {/* 侧栏用独立类名：主结果区的 .solver-topic-badge 保持唯一，避免选择器歧义 */}
+                    <span className="solver-summary-topic">
+                      {TOPIC_LABELS[result.topic] || result.topic}
+                    </span>
+                    <DifficultyStars level={result.difficulty} />
+                    <span
+                      className={`solver-engine-badge ${result.engine === 'local' ? 'local' : 'ai'}`}
+                      title={
+                        result.engine === 'local'
+                          ? '本题由本地符号引擎（SymPy）求解'
+                          : '本题由 AI 讲解'
+                      }
+                    >
+                      {result.engine === 'local' ? '本地符号引擎' : 'AI 讲解'}
+                    </span>
+                  </div>
+
+                  <div className="solver-section">
+                    <div className="solver-section-label">题意</div>
+                    <p>{result.restatement}</p>
+                  </div>
+
+                  {result.prerequisites.length > 0 && (
+                    <div className="solver-section">
+                      <div className="solver-section-label">前置知识</div>
+                      <div className="prerequisite-list">
+                        {result.prerequisites.map((pre, i) => (
+                          <span key={i} className="prerequisite-tag">
+                            {pre}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {result.final_answer && (
+                    <div className="solver-section">
+                      <div className="solver-section-label">
+                        最终答案 <VerificationBadge verification={result.answer_verification} />
+                      </div>
+                      <div className="final-answer-box">
+                        <LatexBlock latex={result.final_answer} displayMode />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="solver-section">
+                    <div className="solver-section-label">解题步骤（点击跳到该步）</div>
+                    <ol className="solver-summary-steps">
+                      {result.steps.map((step) => (
+                        <li key={step.index}>
+                          <button
+                            type="button"
+                            className="solver-summary-step"
+                            onClick={() => {
+                              if (!expandedSteps.includes(step.index)) toggleStep(step.index)
+                              document
+                                .getElementById(`solver-step-${step.index}`)
+                                ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                            }}
+                          >
+                            <span className="solver-step-number">{step.index}</span>
+                            <span>{step.title}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+
+                  {result.engine === 'local' && (
+                    <p className="solver-engine-note">
+                      {result.engine_note ||
+                        '本题由本地符号引擎（SymPy）求解：结果经过符号计算验证，步骤按标准解法给出。'}
+                    </p>
+                  )}
+
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleLoadSimilar}
+                    disabled={similarLoading}
+                  >
+                    {similarLoading ? '生成中...' : '找几道相似题巩固'}
+                  </button>
+                </div>
+              </CollapsibleSection>
+
+              {result.follow_up_questions.length > 0 && (
+                <CollapsibleSection title="你可能还想问" defaultExpanded={false}>
+                  <div className="followup-chips">
+                    {result.follow_up_questions.map((q, index) => (
+                      <button
+                        key={index}
+                        type="button"
+                        className="followup-chip"
+                        onClick={() => setFollowUp(q)}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </CollapsibleSection>
+              )}
+            </>
+          ) : (
+            <CollapsibleSection title="怎么用" defaultExpanded={true}>
+              <ol className="solver-howto">
+                <li>在左侧输入题目（自然语言或 LaTeX 都可以），点「开始分析」。</li>
+                <li>中间会给出分步解答；每一步都能展开看思路，并用「提示阶梯」逐步要提示。</li>
+                <li>右侧这里汇总知识点、前置知识、最终答案与步骤导航。</li>
+              </ol>
+              <p className="solver-engine-note">
+                AI 服务不可用时，系统会自动改用本地符号引擎，支持极限、导数与极值、积分、泰勒展开、矩阵和方程。
+              </p>
+            </CollapsibleSection>
+          )
+        }
       />
     </div>
   )

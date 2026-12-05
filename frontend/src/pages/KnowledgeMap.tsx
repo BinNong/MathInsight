@@ -33,6 +33,25 @@ const SUBJECT_FILTERS = [
 
 const DIFFICULTY_LABELS = ['', '基础', '入门', '进阶', '提高', '挑战']
 
+/** 学科色与全站统一为矿物颜料；后端返回的颜色只作兜底 */
+const SUBJECT_COLORS: Record<string, string> = {
+  foundation: '#746d5f',
+  calculus: '#b23a2b',
+  'linear-algebra': '#2b5f82',
+  probability: '#b07d1f',
+}
+
+const subjectColor = (key: string, fallback?: string) => SUBJECT_COLORS[key] ?? fallback ?? '#746d5f'
+
+/** 节点标签用衬线体，带一圈纸色描边，压在连线上也读得清 */
+const NODE_FONT = {
+  color: '#454037',
+  size: 16,
+  face: "'Iowan Old Style', 'Palatino Linotype', Palatino, 'Songti SC', 'Noto Serif CJK SC', Georgia, serif",
+  strokeWidth: 3,
+  strokeColor: '#f4f1e8',
+}
+
 export default function KnowledgeMap() {
   const containerRef = useRef<HTMLDivElement>(null)
   const networkRef = useRef<Network | null>(null)
@@ -137,9 +156,8 @@ export default function KnowledgeMap() {
         visibleIds.add(n.id)
         const subject = graph.subjects[n.subject]
         const mastery = conceptMastery(n.id, masteryTopics)
-        const nodeColor = colorByMastery && mastery.level > 0
-          ? MASTERY_COLORS[mastery.level]
-          : subject?.color || '#6b7280'
+        const byMastery = colorByMastery && mastery.level > 0
+        const nodeColor = byMastery ? MASTERY_COLORS[mastery.level] : subjectColor(n.subject, subject?.color)
         const masteryTip = mastery.answered > 0
           ? `<br/>掌握度：${MASTERY_LABEL[mastery.level]}（${mastery.correct}/${mastery.answered}）`
           : ''
@@ -148,16 +166,17 @@ export default function KnowledgeMap() {
           label: n.name,
           title: `${n.name}<br/>${n.description.slice(0, 60)}${n.description.length > 60 ? '...' : ''}${masteryTip}`,
           color: {
-            background: nodeColor,
+            // 星图上的星点：空心圆环，按学科着色；按掌握度着色时才填实
+            background: byMastery ? nodeColor : '#fbfaf5',
             border: nodeColor,
             highlight: { background: '#9c3b2e', border: '#9c3b2e' },
             hover: { background: '#9c3b2e', border: '#9c3b2e' },
           },
-          font: { color: '#1f2937', size: 14, face: 'system-ui' },
+          font: NODE_FONT,
           shape: 'dot',
-          size: 18 + n.difficulty * 2 + (colorByMastery ? mastery.level * 2 : 0),
+          size: 8 + n.difficulty * 1.8 + (colorByMastery ? mastery.level * 1.2 : 0),
           borderWidth: 2,
-          shadow: { enabled: true, color: 'rgba(0,0,0,0.15)', size: 8, x: 0, y: 2 },
+          shadow: { enabled: false },
         }
       })
 
@@ -167,9 +186,9 @@ export default function KnowledgeMap() {
         from: e.source,
         to: e.target,
         title: e.reason,
-        width: e.strength,
-        color: { color: '#9ca3af', highlight: '#9c3b2e', hover: '#9c3b2e', opacity: 0.7 },
-        arrows: { to: { enabled: true, scaleFactor: 0.6 } },
+        width: 0.6 + e.strength * 0.45,
+        color: { color: '#9a9282', highlight: '#9c3b2e', hover: '#9c3b2e', opacity: 0.55 },
+        arrows: { to: { enabled: true, scaleFactor: 0.42 } },
         smooth: { type: 'continuous' as const },
       }))
 
@@ -186,7 +205,7 @@ export default function KnowledgeMap() {
       {
         nodes: {
           borderWidth: 2,
-          shadow: true,
+          shadow: false,
         },
         edges: {
           color: { inherit: false },
@@ -195,9 +214,9 @@ export default function KnowledgeMap() {
         physics: {
           stabilization: { iterations: 120 },
           barnesHut: {
-            gravitationalConstant: -3000,
-            centralGravity: 0.25,
-            springLength: 120,
+            gravitationalConstant: -4000,
+            centralGravity: 0.18,
+            springLength: 150,
             springConstant: 0.04,
             damping: 0.09,
           },
@@ -207,7 +226,7 @@ export default function KnowledgeMap() {
           tooltipDelay: 150,
           zoomView: true,
           dragView: true,
-          navigationButtons: true,
+          navigationButtons: false,
           keyboard: true,
         },
         layout: {
@@ -467,7 +486,9 @@ export default function KnowledgeMap() {
               <div className="sidebar-header">
                 <span
                   className="subject-badge"
-                  style={{ background: graph.subjects[conceptDetail.subject]?.color || '#6b7280' }}
+                  style={{
+                    background: subjectColor(conceptDetail.subject, graph.subjects[conceptDetail.subject]?.color),
+                  }}
                 >
                   {graph.subjects[conceptDetail.subject]?.name || conceptDetail.subject}
                 </span>
@@ -621,7 +642,7 @@ export default function KnowledgeMap() {
       <div className="knowledge-map-legend">
         {!colorByMastery && Object.entries(graph.subjects).map(([key, s]) => (
           <div key={key} className="legend-item">
-            <span className="legend-dot" style={{ background: s.color }} />
+            <span className="legend-dot" style={{ background: subjectColor(key, s.color) }} />
             <span>{s.name}</span>
           </div>
         ))}

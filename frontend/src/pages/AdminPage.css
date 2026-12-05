@@ -1,98 +1,114 @@
-/* 管理后台：沿用纸墨 / 工程图纸风格 */
+/* =====================================================
+   管理后台
+   ===================================================== */
+
 .admin-page {
   max-width: 1120px;
   margin: 0 auto;
-  padding: var(--space-10) var(--space-6) var(--space-16);
+  padding: var(--space-8) var(--space-6) var(--space-16);
 }
 
 .admin-alert {
   margin-bottom: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
-  border-left-width: 4px;
-  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-4);
+  border-left: 2px solid var(--border);
   font-family: var(--font-serif);
   font-size: 0.9rem;
 }
 
 .admin-alert-error {
   border-left-color: var(--error);
-  background: var(--error-subtle);
   color: var(--error);
 }
 
 .admin-alert-ok {
   border-left-color: var(--primary);
-  background: var(--primary-subtle);
   color: var(--primary);
 }
+
+/* ---------- 概览：账页式分栏 ---------- */
 
 .admin-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: var(--space-4);
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--space-8);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-xl);
+  background: var(--paper-card);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
 }
 
 .admin-summary-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  padding: var(--space-5);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
+  padding: var(--space-4) var(--space-5);
+  border-left: 1px solid var(--rule-light);
+}
+
+.admin-summary-card:first-child {
+  border-left: 0;
 }
 
 .admin-summary-label {
   color: var(--ink-3);
   font-family: var(--font-serif);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
 }
 
 .admin-summary-value {
   color: var(--ink);
   font-family: var(--font-serif);
-  font-size: 1.7rem;
-  line-height: 1.2;
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .admin-summary-hint {
   color: var(--ink-faint);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 
+/* ---------- 标签：目录式 ---------- */
+
 .admin-tabs {
-  display: inline-flex;
-  gap: var(--space-1);
-  margin-bottom: var(--space-5);
-  padding: var(--space-1);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  display: flex;
+  gap: var(--space-6);
+  margin-bottom: var(--space-6);
+  border-bottom: 1px solid var(--rule);
 }
 
 .admin-tabs button {
-  padding: var(--space-2) var(--space-5);
+  margin-bottom: -1px;
+  padding: 0.5rem 0 0.625rem;
   border: 0;
-  border-radius: var(--radius-md);
+  border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--ink-3);
+  color: var(--text-secondary);
   font-family: var(--font-serif);
-  font-size: 0.9rem;
+  font-size: 1rem;
   cursor: pointer;
+  transition: all var(--transition-base);
+}
+
+.admin-tabs button:hover {
+  color: var(--ink);
 }
 
 .admin-tabs button.active {
-  background: var(--primary);
-  color: #fffaf0;
+  border-bottom-color: var(--primary);
+  color: var(--primary);
 }
 
 .admin-panel {
   padding: var(--space-6);
-  border: 1px solid var(--border-light);
+  border: 1px solid var(--rule);
   border-radius: var(--radius-xl);
-  background: var(--surface);
+  background: var(--paper-card);
+  box-shadow: var(--shadow-card);
 }
 
 .admin-toolbar,
@@ -108,22 +124,33 @@
 .admin-invite-form input {
   min-width: 220px;
   flex: 1 1 240px;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border);
+  padding: var(--space-2) 12px;
+  border: 1px solid var(--rule);
   border-radius: var(--radius-md);
   background: var(--surface-elevated);
   color: var(--ink);
   font-family: inherit;
-  font-size: 0.85rem;
+  font-size: 0.9375rem;
+  outline: none;
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.admin-toolbar input[type='search']:focus,
+.admin-invite-form input:focus {
+  border-color: var(--primary);
+  box-shadow: var(--ring);
 }
 
 .admin-invite-form label {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  color: var(--ink-3);
+  color: var(--ink-2);
   font-family: var(--font-serif);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 .admin-invite-form label:first-child {
@@ -140,31 +167,40 @@
   gap: var(--space-2);
   color: var(--ink-3);
   font-family: var(--font-serif);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   white-space: nowrap;
+}
+
+.admin-checkbox input {
+  accent-color: var(--primary);
 }
 
 .admin-total {
   margin-left: auto;
   color: var(--ink-faint);
   font-family: var(--font-serif);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
+
+/* ---------- 按钮：主操作朱砂实心，其余墨线 ---------- */
 
 .admin-button {
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--primary);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--primary);
   color: #fffaf0;
   font-family: var(--font-serif);
-  font-size: 0.82rem;
+  font-size: 0.875rem;
+  letter-spacing: 0.04em;
   cursor: pointer;
-  transition: background 150ms ease, opacity 150ms ease;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  transition: all var(--transition-fast);
 }
 
 .admin-button:hover:not(:disabled) {
   background: var(--primary-hover);
+  border-color: var(--primary-hover);
 }
 
 .admin-button:disabled {
@@ -172,48 +208,66 @@
   cursor: not-allowed;
 }
 
-.admin-button-small {
-  padding: 4px 9px;
-  font-size: 0.74rem;
+/* 行内操作：安静的小按钮，一行里有很多个时不抢视线 */
+.admin-button.admin-button-small {
+  padding: 3px 9px;
+  border-color: var(--rule-strong);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  letter-spacing: 0;
 }
 
-.admin-button-danger {
+.admin-button.admin-button-small:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.admin-button.admin-button-danger {
   border-color: var(--error);
   background: transparent;
+  box-shadow: none;
   color: var(--error);
 }
 
-.admin-button-danger:hover:not(:disabled) {
+.admin-button.admin-button-danger:hover:not(:disabled) {
   background: var(--error-subtle);
+  border-color: var(--error);
 }
+
+/* ---------- 表格：三线表 ---------- */
 
 .admin-table-wrap {
   overflow-x: auto;
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
 }
 
 .admin-table {
   width: 100%;
   border-collapse: collapse;
   min-width: 840px;
-  font-size: 0.85rem;
+  border-top: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .admin-table th,
 .admin-table td {
   padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border-light);
+  border-bottom: 1px solid var(--rule-light);
   text-align: left;
   vertical-align: middle;
 }
 
 .admin-table th {
-  background: var(--paper);
+  border-bottom: 1px solid var(--ink-2);
   color: var(--ink-3);
   font-family: var(--font-serif);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   font-weight: 600;
+  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 
@@ -229,50 +283,47 @@
 .admin-id,
 .admin-code {
   color: var(--ink-3);
-  font-family: 'SFMono-Regular', Consolas, monospace;
-  font-size: 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
 }
 
 .admin-muted {
   color: var(--ink-faint);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 
 .admin-self {
   margin-left: var(--space-2);
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--primary-subtle);
+  padding: 1px 8px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-pill);
   color: var(--primary);
   font-size: 0.7rem;
 }
 
 .admin-tag {
   display: inline-block;
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  padding: 2px 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
   color: var(--ink-3);
   font-family: var(--font-serif);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   white-space: nowrap;
 }
 
 .admin-tag.tag-admin {
   border-color: var(--primary);
-  background: var(--primary-subtle);
   color: var(--primary);
 }
 
 .admin-tag.tag-active {
-  border-color: #5c7a5c;
-  background: rgba(92, 122, 92, 0.08);
-  color: #4c6b4c;
+  border-color: var(--malachite);
+  color: var(--malachite);
 }
 
 .admin-tag.tag-inactive {
   border-color: var(--error);
-  background: var(--error-subtle);
   color: var(--error);
 }
 
@@ -295,18 +346,16 @@
   margin-top: var(--space-5);
   color: var(--ink-3);
   font-family: var(--font-serif);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
 }
 
 .admin-new-codes {
   margin-bottom: var(--space-5);
-  padding: var(--space-4);
-  border: 1px solid var(--primary);
-  border-radius: var(--radius-lg);
-  background: var(--primary-subtle);
-  color: var(--primary);
+  padding: var(--space-2) 0 var(--space-2) var(--space-4);
+  border-left: 2px solid var(--primary);
+  color: var(--ink-2);
   font-family: var(--font-serif);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .admin-new-codes ul {
@@ -315,11 +364,23 @@
   gap: var(--space-2);
   margin: var(--space-3) 0;
   padding-left: var(--space-4);
-  font-family: 'SFMono-Regular', Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 @media (max-width: 768px) {
-  .admin-page { padding: var(--space-8) var(--space-4); }
-  .admin-panel { padding: var(--space-4); }
-  .admin-toolbar input[type='search'] { min-width: 100%; }
+  .admin-page {
+    padding: var(--space-6) var(--space-4);
+  }
+
+  .admin-panel {
+    padding: var(--space-4);
+  }
+
+  .admin-toolbar input[type='search'] {
+    min-width: 100%;
+  }
+
+  .admin-summary-card {
+    padding: var(--space-3) var(--space-4);
+  }
 }

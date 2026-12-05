@@ -13,6 +13,7 @@ import VisualizationWorkspace from '../components/VisualizationWorkspace'
 import CollapsibleSection from '../components/CollapsibleSection'
 
 import { isValidFunctionExpression } from '../utils/math'
+import { axisWithView, readViewRange, type ViewRange } from '../utils/viewRange'
 
 const defaultRequest: RiemannSumRequest = {
   function: 'x**2',
@@ -47,6 +48,13 @@ const TABS = [
 export default function RiemannIntegral() {
   const [activeTab, setActiveTab] = useState<'riemann' | 'convergence'>('riemann')
   const [request, setRequest] = useState<RiemannSumRequest>(defaultRequest)
+  // 用户当前的缩放 / 平移视图：改分区数 / 方法时保留它
+  const [viewRange, setViewRange] = useState<ViewRange | null>(null)
+
+  // 换题目（函数 / 积分区间）时回到自动定标
+  useEffect(() => {
+    setViewRange(null)
+  }, [request.function, request.a, request.b])
   const [riemannData, setRiemannData] = useState<RiemannSumData | null>(null)
   const [convergenceData, setConvergenceData] = useState<ConvergenceData | null>(null)
   const [loading, setLoading] = useState(false)
@@ -313,18 +321,10 @@ export default function RiemannIntegral() {
           text: `黎曼和 (${getMethodLabel(riemannData.method)}, n=${riemannData.n})`,
           font: { size: 16 },
         },
-        xaxis: {
-          title: { text: 'x' },
-          autorange: true,
-          zeroline: true,
-          showspikes: false,
-        },
-        yaxis: {
-          title: { text: 'f(x)' },
-          autorange: true,
-          zeroline: true,
-          showspikes: false,
-        },
+        // uirevision + 受控 range：改分区数 / 方法时保留用户的缩放与平移
+        uirevision: `riemann-${request.function}-${request.a}-${request.b}`,
+        xaxis: axisWithView({ title: { text: 'x' }, zeroline: true, showspikes: false }, viewRange?.x),
+        yaxis: axisWithView({ title: { text: 'f(x)' }, zeroline: true, showspikes: false }, viewRange?.y),
         showlegend: true,
         legend: { x: 0.02, y: 0.98 },
         dragmode: 'pan',
@@ -576,18 +576,34 @@ export default function RiemannIntegral() {
                       data={riemannPlotData}
                       layout={riemannLayout}
                       config={{ responsive: true, scrollZoom: true }}
+                      onRelayout={(event: any) => {
+                        const next = readViewRange(event, viewRange)
+                        if (next === 'reset') setViewRange(null)
+                        else if (next) setViewRange(next)
+                      }}
                       style={{ width: '100%', height: '100%' }}
                     />
                   )}
-                  {activeTab === 'convergence' && convergenceData && (
-                    <Plot
-                      ref={plotRef}
-                      data={convergencePlotData.data}
-                      layout={convergencePlotData.layout}
-                      config={{ responsive: true, scrollZoom: true }}
-                      style={{ width: '100%', height: '100%' }}
-                    />
-                  )}
+                  {activeTab === 'convergence' &&
+                    convergenceData &&
+                    convergenceData.exact_value !== null && (
+                      <Plot
+                        ref={plotRef}
+                        data={convergencePlotData.data}
+                        layout={convergencePlotData.layout}
+                        config={{ responsive: true, scrollZoom: true }}
+                        style={{ width: '100%', height: '100%' }}
+                      />
+                    )}
+                  {activeTab === 'convergence' &&
+                    convergenceData &&
+                    convergenceData.exact_value === null && (
+                      <div className="empty-state" role="status">
+                        <div className="empty-state-icon">📈</div>
+                        <p>该函数在此区间上无法求出精确值，因此无法绘制误差收敛曲线。</p>
+                        <p>可切回黎曼和视图，观察近似值随分割数的变化。</p>
+                      </div>
+                    )}
                 </div>
               </VisualizationCard>
             )}
@@ -728,10 +744,15 @@ export default function RiemannIntegral() {
                         [{convergenceData.interval.a}, {convergenceData.interval.b}]
                       </span>
                     </div>
-                    {convergenceData.exact_value !== null && (
+                    {convergenceData.exact_value !== null ? (
                       <div className="info-item">
                         <span>精确值</span>
                         <span>{convergenceData.exact_value.toFixed(6)}</span>
+                      </div>
+                    ) : (
+                      <div className="info-item">
+                        <span>精确值</span>
+                        <span>无法求出（误差曲线不可用）</span>
                       </div>
                     )}
                   </div>

@@ -43,7 +43,8 @@ export interface ConvergenceRequest {
 
 export interface MethodResult {
   name: string
-  errors: { n: number; error: number }[]
+  /** 精确值不可得时 error 为 null（不再用 0 伪造「完美收敛」） */
+  errors: { n: number; error: number | null }[]
 }
 
 export interface ConvergenceData {

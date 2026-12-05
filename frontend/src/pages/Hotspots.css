@@ -9,7 +9,7 @@
 
 .hotspots-header {
   padding-bottom: var(--space-6);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 3px double var(--rule-strong);
 }
 
 .hotspots-eyebrow {
@@ -64,26 +64,26 @@
 }
 
 .hotspots-filter {
-  padding: 7px 15px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink-3);
+  padding: 0.375rem 0.95rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  background: var(--paper-card);
+  color: var(--text-secondary);
   font-family: var(--font-serif);
-  font-size: 0.84rem;
+  font-size: 0.875rem;
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: all var(--transition-fast);
 }
 
 .hotspots-filter:hover {
-  border-color: var(--primary);
-  color: var(--primary);
+  border-color: var(--ink-3);
+  color: var(--ink);
 }
 
 .hotspots-filter.active {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: #fffaf0;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper-card);
 }
 
 .hotspots-search {
@@ -92,10 +92,19 @@
   gap: 8px;
   min-width: 260px;
   padding: 7px 14px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  background: var(--paper-card);
   color: var(--ink-faint);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.hotspots-search:focus-within {
+  border-color: var(--primary);
+  box-shadow: var(--ring);
 }
 
 .hotspots-search input {
@@ -129,18 +138,19 @@
   display: flex;
   flex-direction: column;
   padding: var(--space-5);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-xl);
+  background: var(--paper-card);
   color: inherit;
   text-decoration: none;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  box-shadow: var(--shadow-card);
+  transition: all var(--transition-base);
 }
 
 .hotspot-card:hover {
   transform: translateY(-3px);
-  border-color: var(--primary);
-  box-shadow: 0 10px 28px rgba(60, 30, 20, 0.09);
+  border-color: var(--ink-3);
+  box-shadow: var(--shadow-lg);
 }
 
 .hotspot-card-top {
@@ -153,15 +163,15 @@
 
 .hotspot-card-index {
   color: var(--primary);
-  font-family: var(--font-sans);
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: 0.1em;
 }
 
 .hotspot-card-category {
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--primary-subtle);
+  padding: 1px 9px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-pill);
   color: var(--primary);
   font-family: var(--font-serif);
 }
@@ -202,19 +212,19 @@
 
 .hotspot-card-branch,
 .hotspot-card-tag {
-  padding: 2px 8px;
-  border-radius: 4px;
+  padding: 1px 9px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
   font-size: 0.72rem;
   font-family: var(--font-serif);
 }
 
 .hotspot-card-branch {
-  background: var(--primary);
-  color: #fffaf0;
+  border-color: var(--ink-2);
+  color: var(--ink-2);
 }
 
 .hotspot-card-tag {
-  background: var(--surface-2);
   color: var(--ink-3);
 }
 
@@ -323,10 +333,11 @@
 
 .hotspot-formula {
   overflow-x: auto;
-  padding: var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
+  padding: var(--space-4) var(--space-2);
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
   color: var(--ink-1);
+  font-size: 1.125rem;
   text-align: center;
 }
 
@@ -345,7 +356,9 @@
 
 .hotspot-step {
   padding: var(--space-4) var(--space-5);
-  border-left: 2px solid var(--primary);
+  border: 1px solid var(--rule-light);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
@@ -367,9 +380,11 @@
 
 .hotspot-figure {
   padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-xl);
+  background: var(--paper-card);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
 }
 
 .hotspot-figure-caption {
@@ -385,9 +400,8 @@
   display: flex;
   gap: var(--space-3);
   margin-top: var(--space-7);
-  padding: var(--space-5);
-  border-radius: var(--radius-lg);
-  background: var(--primary-subtle);
+  padding: var(--space-1) 0 var(--space-1) var(--space-4);
+  border-left: 2px solid var(--primary);
 }
 
 .hotspot-insight span {
@@ -412,9 +426,9 @@
 }
 
 .hotspot-answer-toggle {
-  padding: 8px 18px;
+  padding: 8px 20px;
   border: 1px solid var(--primary);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--primary);
   font-family: var(--font-serif);
@@ -428,9 +442,11 @@
 
 .hotspot-answer {
   margin-top: var(--space-4);
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid rgba(156, 59, 46, 0.16);
   border-left: 3px solid var(--primary);
-  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  background: var(--primary-subtle);
   color: var(--ink-2);
   font-family: var(--font-serif);
   font-size: 0.92rem;
@@ -444,14 +460,15 @@
 }
 
 .hotspot-link {
-  padding: 10px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
+  padding: 10px 18px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-pill);
+  background: var(--paper-card);
   color: var(--primary);
   font-family: var(--font-serif);
   font-size: 0.86rem;
   text-decoration: none;
+  box-shadow: var(--shadow-card);
 }
 
 .hotspot-link:hover {
@@ -482,18 +499,26 @@
 }
 
 @media (max-width: 640px) {
-  .hotspots-controls { flex-direction: column; align-items: stretch; }
-  .hotspots-search { min-width: 0; width: 100%; }
-  .hotspots-grid { grid-template-columns: 1fr; }
+  .hotspots-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .hotspots-search {
+    min-width: 0;
+    width: 100%;
+  }
+  .hotspots-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* 视频标记与播放器 */
 .hotspot-card-video {
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--primary);
-  color: #fffaf0;
-  font-family: var(--font-sans);
+  padding: 1px 9px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-pill);
+  color: var(--primary);
+  font-family: var(--font-serif);
   font-size: 0.7rem;
   font-weight: 600;
 }

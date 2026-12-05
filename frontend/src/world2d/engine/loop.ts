@@ -6,7 +6,8 @@ import { getWorld, type DoorDef, type WorldData, type WorldObject } from '../dat
 import { getInterior } from '../data/interiors'
 import { getDungeon } from '../data/dungeon'
 import { HALLS, type HallId } from '../data/questions'
-import { useWorld2DStore, useMasteryStore } from '../store'
+import { useWorld2DStore, useMasteryStore, type GuideTarget, type InteractButton } from '../store'
+import { useEasyStore } from '../settings'
 import { TILE_SRC, SCALE, prerenderGround, drawWaterRipples } from './ground'
 import { loadAssets } from './assets'
 import {
@@ -21,6 +22,7 @@ import {
 import { Particles } from './particles'
 import { Combat } from './combat'
 import { Trial, type TrialPhase } from './trial'
+import { setRuntime, getRuntime } from './runtime'
 
 const WALK_SPEED = 5.2 // 瓦片/秒
 const RUN_SPEED = 8.4
@@ -40,6 +42,12 @@ export interface GameHandle {
   fillMp: () => void
   /** 调试/测试：当前场景 */
   scene: () => string
+  /** 调试/测试：玩家当前坐标（瓦片） */
+  playerPos: () => { x: number; y: number }
+  /** 调试/测试：自动寻路目标与目标点 */
+  autoTarget: () => { x: number; y: number } | null
+  /** 调试/测试：手动触发寻路 */
+  walkTo: (x: number, y: number) => void
   enterDungeon: () => void
   leaveDungeon: () => void
   startTrial: () => void
@@ -53,7 +61,20 @@ interface Interactable {
   kind: 'npc' | 'portal' | 'door'
   index: number
   dist: number
+  /** 经典模式提示（按 E …） */
   prompt: string
+  /** 轻松模式提示（不用记按键） */
+  hint: string
+  /** HUD 大号按钮文案 */
+  action: string
+}
+
+/** 自动寻路目标（点地行走 / 引导按钮） */
+interface AutoTarget {
+  x: number
+  y: number
+  /** 到达后自动执行交互 */
+  interact: boolean
 }
 
 /** 玩家动作状态：移动三态 + 战斗动作 */
@@ -83,6 +104,11 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     animT: 0,
   }
   let playerFlash = 0 // 受击红闪
+
+  // ---- 点地行走 / 自动寻路 ----
+  let autoTarget: AutoTarget | null = null
+  let autoPath: { x: number; y: number }[] = []
+  let autoStuck = 0
 
   // ---- 战斗系统 ----
   const combat = new Combat(assets, world, {
@@ -146,24 +172,40 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     )
   }
 
-  /** 场景切换：重算地面/粒子/怪物，玩家落到新场景出生点 */
+  /**
+   * 场景切换：重算地面/粒子/怪物。
+   * 关键：玩家回到「进来时的那扇门」的位置，而不是地图出生点。
+   */
   let snapCam = false
+  /** 每个场景的返回位置：离开该场景时玩家站在哪里，回来就回到那里（门口） */
+  const entryPos: Partial<Record<SceneId, { x: number; y: number }>> = {}
+  /** 已进入过的修炼馆 / 已完成修炼的修炼馆（用于「下一步」引导） */
+  const visitedHalls = new Set<HallId>()
+  const trainedHalls = new Set<HallId>()
+  let visitedMentor = false
   const switchScene = (target: SceneId) => {
     const s = useWorld2DStore.getState()
     trial.stop()
     s.setTrialStatus(null)
     handledTrialRequest = s.trialStartRequest
+    // 记住当前场景里玩家所站的位置（门口），下次回到该场景时原样还原
+    if (scene !== target) entryPos[scene] = { x: player.x, y: player.y }
     scene = target
     world =
       target === 'outdoor' ? getWorld() : target === 'dungeon' ? getDungeon() : getInterior(target)
     groundCanvas = prerenderGround(assets, world)
     particles = new Particles(world)
     combat.setWorld(world, target !== 'dungeon')
-    player.x = world.spawn.x
-    player.y = world.spawn.y
+    // 回到该场景时站在「进来时的门口」；没有记录（首次进入）才用出生点
+    const back = entryPos[target]
+    player.x = back ? back.x : world.spawn.x
+    player.y = back ? back.y : world.spawn.y
     player.state = 'idle'
     player.animT = 0
     player.dir = 'down'
+    autoTarget = null
+    autoPath = []
+    if (target !== 'outdoor' && target !== 'dungeon') visitedHalls.add(target)
     snapCam = true
     s.setObjective(
       target === 'outdoor'
@@ -216,7 +258,21 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
   const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code)
   const onBlur = () => keys.clear()
   const onMouseDown = (e: MouseEvent) => {
-    if (e.button === 0 && e.target === canvas) trySlash()
+    if (e.target !== canvas) return
+    // 右键 = 挥剑（保留老玩家的鼠标战斗）
+    if (e.button === 2) {
+      trySlash()
+      return
+    }
+    if (e.button !== 0 || !canMove()) return
+    // 左键点地面 = 角色自动走过去（键盘移动照旧）
+    const rect = canvas.getBoundingClientRect()
+    const sx = (e.clientX - rect.left) / SCALE + cam.x
+    const sy = (e.clientY - rect.top) / SCALE + cam.y
+    startWalkTo(sx / TILE_SRC, sy / TILE_SRC, false)
+  }
+  const onContextMenu = (e: Event) => {
+    if (e.target === canvas) e.preventDefault()
   }
   const onLeaveHall = () => {
     if (scene !== 'outdoor') switchScene('outdoor')
@@ -225,6 +281,7 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('blur', onBlur)
   window.addEventListener('mousedown', onMouseDown)
+  window.addEventListener('contextmenu', onContextMenu)
   window.addEventListener('mathinsight:leave-hall', onLeaveHall)
 
   // ---- 画布尺寸 ----
@@ -251,6 +308,143 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     return false
   }
 
+  /** BFS 寻路：返回可通行的瓦片路径（起点/终点为瓦片坐标）；走不通返回 null */
+  const findPath = (
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number
+  ): { x: number; y: number }[] | null => {
+    const w = world.width
+    const h = world.height
+    const sx = Math.floor(fromX)
+    const sy = Math.floor(fromY)
+    const gx = Math.floor(toX)
+    const gy = Math.floor(toY)
+    if (sx < 0 || sy < 0 || sx >= w || sy >= h) return null
+    if (gx < 0 || gy < 0 || gx >= w || gy >= h) return null
+    if (sx === gx && sy === gy) return [{ x: toX, y: toY }]
+    const prev = new Int32Array(w * h).fill(-1)
+    const seen = new Uint8Array(w * h)
+    const queue: number[] = [sy * w + sx]
+    seen[sy * w + sx] = 1
+    const goal = gy * w + gx
+    let head = 0
+    while (head < queue.length) {
+      const cur = queue[head++]
+      if (cur === goal) break
+      const cx = cur % w
+      const cy = (cur - cx) / w
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const nx = cx + dx
+        const ny = cy + dy
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue
+        const ni = ny * w + nx
+        if (seen[ni] || isSolid(nx, ny)) continue
+        seen[ni] = 1
+        prev[ni] = cur
+        queue.push(ni)
+      }
+    }
+    if (!seen[goal]) return null
+    const path: { x: number; y: number }[] = []
+    let cur = goal
+    while (cur !== sy * w + sx) {
+      const cx = cur % w
+      const cy = (cur - cx) / w
+      path.push({ x: cx + 0.5, y: cy + 0.5 })
+      cur = prev[cur]
+      if (cur < 0) return null
+    }
+    path.reverse()
+    path.push({ x: toX, y: toY })
+    return path
+  }
+
+  /** 找到离目标最近的可站立瓦片（点地行走 / 引导按钮的目标修正） */
+  const findWalkable = (x: number, y: number): { x: number; y: number } | null => {
+    const tx = Math.floor(x)
+    const ty = Math.floor(y)
+    if (!isSolid(tx, ty)) return { x: tx + 0.5, y: ty + 0.5 }
+    for (let r = 1; r <= 6; r++) {
+      let best: { x: number; y: number } | null = null
+      let bestD = Infinity
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue
+          const nx = tx + dx
+          const ny = ty + dy
+          if (isSolid(nx, ny)) continue
+          const d = Math.hypot(nx + 0.5 - x, ny + 0.5 - y)
+          if (d < bestD) {
+            bestD = d
+            best = { x: nx + 0.5, y: ny + 0.5 }
+          }
+        }
+      }
+      if (best) return best
+    }
+    return null
+  }
+
+  /** 朝目标走一步（沿 BFS 路径，附带简单绕行）；返回 false 表示到达或被彻底挡住 */
+  const autoStep = (dt: number): boolean => {
+    if (!autoTarget) return false
+    const wp = autoPath.length > 0 ? autoPath[0] : autoTarget
+    const dx = wp.x - player.x
+    const dy = wp.y - player.y
+    if (Math.hypot(dx, dy) < 0.34) {
+      if (autoPath.length > 0) {
+        autoPath.shift()
+        return true
+      }
+      const wantInteract = autoTarget.interact
+      autoTarget = null
+      autoStuck = 0
+      if (wantInteract) tryInteract()
+      return false
+    }
+    const base = Math.atan2(dy, dx)
+    const step = WALK_SPEED * dt
+    for (const off of [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2.1, -2.1, Math.PI]) {
+      const a = base + off
+      // 前方 0.7 格是墙就换方向（简单绕行）
+      if (collides(player.x + Math.cos(a) * 0.7, player.y + Math.sin(a) * 0.7)) continue
+      const vx = Math.cos(a) * step
+      const vy = Math.sin(a) * step
+      let moved = false
+      if (!collides(player.x + vx, player.y)) {
+        player.x += vx
+        moved = true
+      }
+      if (!collides(player.x, player.y + vy)) {
+        player.y += vy
+        moved = true
+      }
+      if (!moved) continue
+      if (Math.abs(Math.cos(a)) > Math.abs(Math.sin(a)))
+        player.dir = Math.cos(a) > 0 ? 'right' : 'left'
+      else player.dir = Math.sin(a) > 0 ? 'down' : 'up'
+      return true
+    }
+    return false
+  }
+
+  /** 开始自动寻路：先 BFS 找路，再沿路径走过去 */
+  const startWalkTo = (x: number, y: number, interact = false) => {
+    const goal = findWalkable(x, y)
+    if (!goal) return
+    const path = findPath(player.x, player.y, goal.x, goal.y)
+    autoPath = path ?? []
+    autoTarget = { x: goal.x, y: goal.y, interact }
+    autoStuck = 0
+  }
+
   const nearestInteractable = (): Interactable | null => {
     let best: Interactable | null = null
     world.npcs.forEach((n, i) => {
@@ -258,20 +452,42 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
       const d = Math.hypot(player.x - (n.tx + 0.5), player.y - (n.ty + 0.7))
       const range = n.interactDist ?? 1.6
       if (d < range && (!best || d < best.dist)) {
-        best = { kind: 'npc', index: i, dist: d, prompt: `按 E 与「${n.name}」对话` }
+        best = {
+          kind: 'npc',
+          index: i,
+          dist: d,
+          prompt: `按 E 与「${n.name}」对话`,
+          hint: `「${n.name}」就在旁边 · 点下面的大按钮`,
+          action: `与「${n.name}」对话`,
+        }
       }
     })
     world.portals.forEach((p, i) => {
       const d = Math.hypot(player.x - (p.tx + 0.5), player.y - (p.ty + 0.5))
       if (d < INTERACT_PORTAL && (!best || d < best.dist)) {
-        best = { kind: 'portal', index: i, dist: d, prompt: `按 E 进入「${p.title}」` }
+        best = {
+          kind: 'portal',
+          index: i,
+          dist: d,
+          prompt: `按 E 进入「${p.title}」`,
+          hint: `「${p.title}」就在旁边 · 点下面的大按钮`,
+          action: `进入「${p.title}」`,
+        }
       }
     })
     world.doors.forEach((d2, i) => {
       const d = Math.hypot(player.x - (d2.tx + 0.5), player.y - (d2.ty + 0.5))
       if (d < INTERACT_DOOR && (!best || d < best.dist)) {
         const prompt = d2.target === 'outdoor' ? `按 E ${d2.title}` : `按 E 进入「${d2.title}」修炼`
-        best = { kind: 'door', index: i, dist: d, prompt }
+        const action = d2.target === 'outdoor' ? d2.title : `进入「${d2.title}」修炼`
+        best = {
+          kind: 'door',
+          index: i,
+          dist: d,
+          prompt,
+          hint: `「${d2.title}」就在旁边 · 点下面的大按钮`,
+          action,
+        }
       }
     })
     return best
@@ -281,14 +497,51 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     const it = nearestInteractable()
     if (!it) return
     const s = useWorld2DStore.getState()
-    if (it.kind === 'npc') s.setDialogNpc(world.npcs[it.index].id)
-    else if (it.kind === 'portal')
+    autoTarget = null
+    autoPath = []
+    if (it.kind === 'npc') {
+      const npc = world.npcs[it.index]
+      if (scene === 'outdoor') visitedMentor = true
+      s.setDialogNpc(npc.id)
+    } else if (it.kind === 'portal')
       s.openOverlay({ route: world.portals[it.index].route, title: world.portals[it.index].title })
     else {
       const door: DoorDef = world.doors[it.index]
       switchScene(door.target === 'outdoor' ? 'outdoor' : door.target)
     }
   }
+
+  // ---- 「下一步该做什么」引导 ----
+  const computeGuide = (): GuideTarget | null => {
+    if (scene === 'dungeon') {
+      const d = world.doors[0]
+      return d ? { label: '带我去秘境出口', x: d.tx + 0.5, y: d.ty + 0.8 } : null
+    }
+    if (scene === 'outdoor') {
+      if (visitedHalls.size === 0) {
+        const door = world.doors.find((x) => x.target === 'limit')
+        return door ? { label: '带我去极限酒馆', x: door.tx + 0.5, y: door.ty + 0.7 } : null
+      }
+      if (!visitedMentor) {
+        const npc = world.npcs.find((n) => n.id === 'shuling')
+        return npc ? { label: '带我去拜访数灵导师', x: npc.tx + 0.5, y: npc.ty + 1.2 } : null
+      }
+      const gate = world.doors.find((x) => x.target === 'dungeon')
+      return gate ? { label: '带我去微积分秘境', x: gate.tx + 0.5, y: gate.ty + 0.7 } : null
+    }
+    const hall = scene
+    const npc = world.npcs[0]
+    if (!trainedHalls.has(hall) && npc)
+      return { label: `带我去${npc.name}`, x: npc.tx + 0.5, y: npc.ty + 1.2 }
+    const d = world.doors[0]
+    return d ? { label: '带我回小镇门口', x: d.tx + 0.5, y: d.ty + 0.8 } : null
+  }
+
+  const sameGuide = (a: GuideTarget | null, b: GuideTarget | null) =>
+    a === b || (!!a && !!b && a.label === b.label && a.x === b.x && a.y === b.y)
+
+  const sameInteract = (a: InteractButton | null, b: InteractButton | null) =>
+    a === b || (!!a && !!b && a.label === b.label && a.kind === b.kind)
 
   // ---- 更新 ----
   const update = (dt: number) => {
@@ -304,6 +557,7 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     if (s.trainingReward) {
       combat.grantReward(s.trainingReward)
       s.setTrainingReward(null)
+      if (scene !== 'outdoor' && scene !== 'dungeon') trainedHalls.add(scene)
     }
     // 熟练/精通奖励的生命与灵感上限（持久化 → 战斗，幂等同步）
     combat.setMaxMpBonus(useMasteryStore.getState().maxMpBonus)
@@ -315,9 +569,10 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
       const dur = actionDuration(player.state)
       if (player.state === 'death') {
         if (player.animT >= dur + 0.9) {
-          // 复活回出生点（当前场景）
-          player.x = world.spawn.x
-          player.y = world.spawn.y
+          // 复活：回到「进来时的那扇门」，没有记录才用出生点
+          const back = entryPos[scene]
+          player.x = back ? back.x : world.spawn.x
+          player.y = back ? back.y : world.spawn.y
           player.state = 'idle'
           player.animT = 0
           player.dir = 'down'
@@ -347,6 +602,8 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
       if (keys.has('KeyS') || keys.has('ArrowDown')) dy += 1
       if (keys.has('KeyA') || keys.has('ArrowLeft')) dx -= 1
       if (keys.has('KeyD') || keys.has('ArrowRight')) dx += 1
+      // 键盘优先：手动移动时取消自动寻路
+      if (dx !== 0 || dy !== 0) autoTarget = null
     }
     const moving = dx !== 0 || dy !== 0
     if (moving) {
@@ -365,6 +622,31 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
         player.animT = 0
       }
       player.animT += dt
+    } else if (
+      autoTarget &&
+      canMove() &&
+      player.state !== 'slice' &&
+      player.state !== 'hit' &&
+      player.state !== 'death'
+    ) {
+      // 自动寻路（点地行走 / 「下一步」引导）
+      if (autoStep(dt)) {
+        if (player.state !== 'walk') {
+          player.state = 'walk'
+          player.animT = 0
+        }
+        player.animT += dt
+        autoStuck = 0
+      } else {
+        autoStuck += dt
+        if (autoStuck > 0.9) {
+          autoTarget = null
+          autoStuck = 0
+          combat.notify(player.x, player.y - 1.6, '那边过不去', '#94a3b8', 12)
+        }
+        player.state = 'idle'
+        player.animT += dt
+      }
     } else if (
       player.state !== 'idle' &&
       player.state !== 'slice' &&
@@ -406,13 +688,22 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
       cam.y += (targetY - cam.y) * k
     }
 
+    // 交互提示 + HUD 大号「进入 / 对话」按钮
+    const easy = useEasyStore.getState().easy
     if (active && player.state !== 'death') {
       const it = nearestInteractable()
-      const prompt = it ? (it as Interactable).prompt : null
+      const prompt = it ? (easy ? it.hint : it.prompt) : null
       if (s.prompt !== prompt) s.setPrompt(prompt)
-    } else if (s.prompt) {
-      s.setPrompt(null)
+      const btn: InteractButton | null = it ? { label: it.action, kind: it.kind } : null
+      if (!sameInteract(s.interactButton, btn)) s.setInteractButton(btn)
+    } else {
+      if (s.prompt) s.setPrompt(null)
+      if (s.interactButton) s.setInteractButton(null)
     }
+
+    // 「下一步该做什么」引导目标
+    const guide = active ? computeGuide() : null
+    if (!sameGuide(s.guide, guide)) s.setGuide(guide)
   }
 
   // ---- 对象绘制 ----
@@ -536,6 +827,29 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
 
     // 传送门符文环（贴地）
     for (const p of world.portals) drawPortalRing(p, t)
+
+    // 寻路目标标记（点地行走 / 「下一步」引导）
+    if (autoTarget) {
+      const cx = (autoTarget.x + 0.5) * TILE_SRC - camX
+      const cy = (autoTarget.y + 0.62) * TILE_SRC - camY
+      const pulse = 0.55 + Math.sin(t * 5) * 0.3
+      ctx.save()
+      ctx.globalAlpha = pulse
+      ctx.strokeStyle = '#7dd3fc'
+      ctx.lineWidth = 1.4
+      ctx.beginPath()
+      ctx.ellipse(cx, cy, TILE_SRC * 0.5, TILE_SRC * 0.24, 0, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.globalAlpha = Math.min(1, pulse + 0.25)
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - TILE_SRC * 0.5)
+      ctx.lineTo(cx - 4, cy - TILE_SRC * 0.72)
+      ctx.lineTo(cx + 4, cy - TILE_SRC * 0.72)
+      ctx.closePath()
+      ctx.fillStyle = '#7dd3fc'
+      ctx.fill()
+      ctx.restore()
+    }
 
     // 室内出口门垫：琥珀色脉动光环
     if (scene !== 'outdoor' && world.doors.length > 0) {
@@ -694,6 +1008,21 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
   }
   raf = requestAnimationFrame(tick)
 
+  // 运行时桥：HUD 的大按钮（下一步 / 进入对话）通过它触发寻路与交互
+  const runtimeApi = {
+    walkTo: (x: number, y: number, opts?: { interact?: boolean }) => {
+      startWalkTo(x, y, opts?.interact ?? false)
+    },
+    interact: () => tryInteract(),
+    playerPos: () => ({ x: player.x, y: player.y }),
+    scene: () => scene,
+  }
+  setRuntime(runtimeApi)
+
+  // 轻松模式：怪物不主动伤人；关闭后完全恢复原有战斗玩法
+  const unsubEasy = useEasyStore.subscribe((state) => combat.setPacifist(state.easy))
+  combat.setPacifist(useEasyStore.getState().easy)
+
   return {
     stop: () => {
       trial.stop()
@@ -703,8 +1032,12 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
       window.removeEventListener('mousedown', onMouseDown)
+      window.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('resize', resize)
       window.removeEventListener('mathinsight:leave-hall', onLeaveHall)
+      unsubEasy()
+      // 只清理自己注册的那份（StrictMode 下可能已有新的实例接管）
+      if (getRuntime() === runtimeApi) setRuntime(null)
     },
     teleport: (x: number, y: number) => {
       player.x = x
@@ -713,6 +1046,11 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     mobPositions: () => combat.mobPositions(),
     fillMp: () => combat.fillMp(),
     scene: () => scene,
+    playerPos: () => ({ x: player.x, y: player.y }),
+    autoTarget: () => (autoTarget ? { x: autoTarget.x, y: autoTarget.y } : null),
+    walkTo: (x, y) => {
+      startWalkTo(x, y, false)
+    },
     enterDungeon: () => switchScene('dungeon'),
     leaveDungeon: () => switchScene('outdoor'),
     startTrial: () => trial.start(),

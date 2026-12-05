@@ -1,16 +1,18 @@
-import { forwardRef, useCallback, useEffect, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useMemo, useState } from 'react'
 import createPlotlyComponent from 'react-plotly.js/factory'
 import type { Figure, PlotParams } from 'react-plotly.js'
 import Plotly from '../lib/plotly'
+import { mergeConfig, mergeLayout } from '../lib/plotTheme'
 import { downloadPlotImage, type PlotImageFormat } from '../utils/exportPlot'
 
 /**
  * 统一入口的 Plot 组件
  *
- * 在 react-plotly.js 的基础上补三件事：
+ * 在 react-plotly.js 的基础上补四件事：
  * 1. 使用按需构建的 plotly（见 src/lib/plotly.ts），而不是全量包
  * 2. 出现三维 trace 时才动态加载三维渲染器，二维页面不背这份体积
  * 3. 图表右下角提供 PNG / SVG 导出，方便贴进课件与讲义
+ * 4. 注入纸墨图版主题（见 src/lib/plotTheme.ts），页面传入的 layout / config 优先
  *
  * 用法与原 react-plotly.js 完全一致，可直接替换 import。
  */
@@ -38,13 +40,22 @@ function requiresThreeD(data: PlotParams['data'] | undefined): boolean {
 }
 
 const PlotComponent = forwardRef<unknown, PlotProps>(function PlotComponent(
-    { exportName, hideExport = false, data, onInitialized, ...rest },
+    { exportName, hideExport = false, data, layout, config, onInitialized, ...rest },
     _ref
 ) {
     const needs3D = requiresThreeD(data)
     const [threeDReady, setThreeDReady] = useState(!needs3D)
     const [graphDiv, setGraphDiv] = useState<HTMLElement | null>(null)
     const [exportState, setExportState] = useState<ExportState>('idle')
+
+    const themedLayout = useMemo(
+        () => mergeLayout(layout) as PlotParams['layout'],
+        [layout]
+    )
+    const themedConfig = useMemo(
+        () => mergeConfig(config) as PlotParams['config'],
+        [config]
+    )
 
     useEffect(() => {
         if (threeDReady || !needs3D) return undefined
@@ -100,7 +111,13 @@ const PlotComponent = forwardRef<unknown, PlotProps>(function PlotComponent(
 
     return (
         <div className="plot-figure">
-            <BasePlot {...rest} data={data} onInitialized={handleInitialized} />
+            <BasePlot
+                {...rest}
+                data={data}
+                layout={themedLayout}
+                config={themedConfig}
+                onInitialized={handleInitialized}
+            />
             {!hideExport && graphDiv && (
                 <div className="plot-export" role="group" aria-label="导出当前图表">
                     <button

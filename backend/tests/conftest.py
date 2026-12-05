@@ -25,6 +25,9 @@ def app(monkeypatch):
         # 默认跳过鉴权，便于既有业务测试聚焦自身逻辑；
         # 认证测试通过 fixture 覆盖为 False 以真实验证守卫。
         'TESTING_SKIP_AUTH': True,
+        # 限流默认关闭：既有测试会在同一 IP 上反复登录/注册；
+        # 限流本身由 tests/test_rate_limit.py 单独开启验证。
+        'RATELIMIT_ENABLED': False,
     })
     yield app
 

@@ -47,7 +47,8 @@ test.describe('数学解题助手', () => {
   test('从首页导航到解题助手', async ({ page }) => {
     await page.goto('/mathinsight/')
 
-    const solverLink = page.locator('a[href="/mathinsight/solver"]')
+    // 首页上同一模块可能同时出现在"最近学习"里，定位到模块卡片本身
+    const solverLink = page.locator('[data-module-id="solver"] a')
     await expect(solverLink).toContainText('解题助手')
     await solverLink.click()
 

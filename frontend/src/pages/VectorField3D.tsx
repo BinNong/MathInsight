@@ -8,6 +8,7 @@ import {
   VectorField3DPreset,
 } from '../services/api'
 import PageHeader from '../components/PageHeader'
+import { ModuleGuideCard } from '../components/GuideTaskCard'
 import LoadingState from '../components/LoadingState'
 import ErrorState from '../components/ErrorState'
 
@@ -432,6 +433,9 @@ export default function VectorField3D() {
         ]}
         title="3D 向量场可视化"
       />
+
+      {/* 新手引导任务卡：先给任务方向与前置知识，再进入交互 */}
+      <ModuleGuideCard moduleId="vector-field-3d" />
 
       <div className="content-card" style={{ margin: '2rem auto', maxWidth: '1600px' }}>
         <div className="card-header">

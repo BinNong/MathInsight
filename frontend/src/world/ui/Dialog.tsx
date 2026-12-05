@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { useWorldStore } from '../store'
+import { previousLayerName, requestBack } from './back'
 
 const LINES = [
   '欢迎来到数学宇宙群岛。我是「数灵」，你的数学向导。',
@@ -9,39 +10,35 @@ const LINES = [
   '每座岛上的光环通往对应的交互实验室，随时可以深入探索。祝你在数学宇宙里玩得开心。',
 ]
 
-/** 「数灵」对话面板 */
+/** 「数灵」对话面板：可回看上一句，Esc 退回上一层 */
 export default function Dialog() {
   const open = useWorldStore((s) => s.dialogOpen)
-  const setDialogOpen = useWorldStore((s) => s.setDialogOpen)
+  const idx = useWorldStore((s) => s.dialogIndex)
+  const setDialogIndex = useWorldStore((s) => s.setDialogIndex)
   const openOverlay = useWorldStore((s) => s.openOverlay)
-  const lockControls = useWorldStore((s) => s.lockControls)
-  const [idx, setIdx] = useState(0)
-
-  const close = useCallback(() => {
-    setDialogOpen(false)
-    lockControls?.()
-  }, [lockControls, setDialogOpen])
-
-  useEffect(() => {
-    if (open) setIdx(0)
-  }, [open])
 
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault()
-        close()
+        requestBack()
+        return
+      }
+      if (e.code === 'ArrowLeft') {
+        e.preventDefault()
+        const state = useWorldStore.getState()
+        state.setDialogIndex(Math.max(0, state.dialogIndex - 1))
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [close, open])
+  }, [open])
 
   if (!open) return null
 
+  // 打开浮层时保留对话层级，返回后可回到当前这句
   const goto = (route: string, title: string) => {
-    setDialogOpen(false)
     openOverlay({ route, title })
   }
 
@@ -50,16 +47,28 @@ export default function Dialog() {
   return (
     <div className="world-dialog-wrap" onClick={(e) => e.stopPropagation()}>
       <div className="world-dialog" role="dialog" aria-label="数灵对话">
-        <div className="world-dialog-name">✦ 数灵 · 数学导师</div>
+        <div className="world-dialog-head">
+          <div className="world-dialog-name">✦ 数灵 · 数学导师</div>
+          <div className="world-dialog-step">
+            {idx + 1} / {LINES.length}
+          </div>
+        </div>
         <p className="world-dialog-text">{LINES[idx]}</p>
         <div className="world-dialog-actions">
+          <button
+            className="world-btn"
+            onClick={() => setDialogIndex(Math.max(0, idx - 1))}
+            disabled={idx === 0}
+          >
+            ← 上一步
+          </button>
           {!last ? (
-            <button className="world-btn primary" onClick={() => setIdx(idx + 1)}>
+            <button className="world-btn primary" onClick={() => setDialogIndex(idx + 1)}>
               继续 ▾
             </button>
           ) : (
             <>
-              <button className="world-btn primary" onClick={close}>
+              <button className="world-btn primary" onClick={requestBack}>
                 继续探索
               </button>
               <button className="world-btn" onClick={() => goto('/solver', 'AI 解题导师')}>
@@ -71,6 +80,7 @@ export default function Dialog() {
             </>
           )}
         </div>
+        <div className="world-dialog-hint">← 键：上一句 · Esc：返回{previousLayerName()}</div>
       </div>
     </div>
   )

@@ -31,7 +31,8 @@ test.describe('题库练习与学生模型', () => {
     // 第一题正确答案是「1」（第 2 个选项）；先故意选错
     await page.locator('.practice-option').nth(0).click()
     await expect(page.getByText('回答有误')).toBeVisible()
-    await expect(page.locator('.practice-feedback p')).not.toBeEmpty()
+    // 解析区现在包含结论、思路、公式、分步过程与易错点，断言结论那一段有内容
+    await expect(page.locator('.practice-feedback .question-explanation-conclusion')).not.toBeEmpty()
 
     const mastery = await page.evaluate(() =>
       JSON.parse(localStorage.getItem('mathinsight-calc-mastery') || '{}')
@@ -46,7 +47,11 @@ test.describe('题库练习与学生模型', () => {
     await page.locator('.practice-option').nth(0).click()
     await expect(page.getByText('回答有误')).toBeVisible()
     // 在题目列表里跳回 lc-1，答对（正确答案是第 2 个选项）
-    await page.locator('.practice-q-link').filter({ hasText: 'lc-1' }).click()
+    // 题库扩容后同主题有 20 题，lc-1 必须精确匹配（否则会同时命中 lc-10…lc-19）
+    await page
+      .locator('.practice-q-link')
+      .filter({ has: page.getByText('lc-1', { exact: true }) })
+      .click()
     await page.locator('.practice-option').nth(1).click()
     await expect(page.getByText('回答正确')).toBeVisible()
 

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { recordAnswer, type TopicProgress } from '../services/masteryMerge'
 import type { HudSnapshot, QuizQuestion } from './engine/combat'
 import type { TrialStatus } from './engine/trial'
 import type { HallId } from './data/questions'
@@ -11,8 +12,23 @@ export interface OverlayTarget {
 
 export interface QuizState extends QuizQuestion {
   kind: 'ult' | 'trial'
-  /** 答题回调：correct = 是否答对 */
-  resolve: (correct: boolean) => void
+  /** 答题回调：correct = 是否答对；cancelled = 玩家取消（不施法、不扣灵感） */
+  resolve: (correct: boolean, cancelled?: boolean) => void
+}
+
+/** HUD「下一步」引导目标（世界瓦片坐标） */
+export interface GuideTarget {
+  /** 按钮文案，如「带我去极限酒馆」 */
+  label: string
+  x: number
+  y: number
+}
+
+/** 靠近可交互物时 HUD 弹出的「大按钮」 */
+export interface InteractButton {
+  /** 按钮文案，如「进入 极限酒馆」 */
+  label: string
+  kind: 'npc' | 'portal' | 'door'
 }
 
 /** 修炼结算奖励（Training UI → store → loop 应用到 combat） */
@@ -38,6 +54,10 @@ interface World2DState {
   trainingReward: TrainingReward | null
   /** 修炼手札面板 */
   codex: boolean
+  /** HUD「下一步该做什么」的引导目标 */
+  guide: GuideTarget | null
+  /** HUD 大号交互按钮（靠近门 / 导师 / 传送门时出现） */
+  interactButton: InteractButton | null
   setStarted: (v: boolean) => void
   openOverlay: (t: OverlayTarget) => void
   closeOverlay: () => void
@@ -51,6 +71,8 @@ interface World2DState {
   setTraining: (t: { hall: HallId } | null) => void
   setTrainingReward: (r: TrainingReward | null) => void
   setCodex: (v: boolean) => void
+  setGuide: (g: GuideTarget | null) => void
+  setInteractButton: (b: InteractButton | null) => void
 }
 
 export const useWorld2DStore = create<World2DState>((set) => ({
@@ -66,6 +88,8 @@ export const useWorld2DStore = create<World2DState>((set) => ({
   training: null,
   trainingReward: null,
   codex: false,
+  guide: null,
+  interactButton: null,
   setStarted: (v) => set({ started: v }),
   openOverlay: (t) => set({ overlay: t }),
   closeOverlay: () => set({ overlay: null }),
@@ -79,18 +103,17 @@ export const useWorld2DStore = create<World2DState>((set) => ({
   setTraining: (t) => set({ training: t }),
   setTrainingReward: (r) => set({ trainingReward: r }),
   setCodex: (v) => set({ codex: v }),
+  setGuide: (g) => set({ guide: g }),
+  setInteractButton: (b) => set({ interactButton: b }),
 }))
 
 // ------------------------------------------------------------------
 // 修炼掌握度（localStorage 持久化）
 // ------------------------------------------------------------------
 
-export interface TopicProgress {
-  answered: number
-  correct: number
-  /** 错题 id 列表（答对后自动移除） */
-  wrong: string[]
-}
+// 主题进度的数据结构与合并语义统一放在 services/masteryMerge（纯函数、零依赖），
+// 这里只做类型再导出，保持既有 import 路径不变。
+export type { TopicProgress, QuestionRecord } from '../services/masteryMerge'
 
 interface MasteryState {
   topics: Record<string, TopicProgress>
@@ -132,17 +155,9 @@ export const useMasteryStore = create<MasteryState>()(
       adept: [],
       record: (topicId, questionId, correct, streak) => {
         const s = get()
-        const prev = s.topics[topicId] ?? { answered: 0, correct: 0, wrong: [] }
-        const wrong = correct
-          ? prev.wrong.filter((id) => id !== questionId)
-          : prev.wrong.includes(questionId)
-            ? prev.wrong
-            : [...prev.wrong, questionId]
-        const next: TopicProgress = {
-          answered: prev.answered + 1,
-          correct: prev.correct + (correct ? 1 : 0),
-          wrong,
-        }
+        // 逐题记录 + 派生计数：answered/correct/wrong 始终同源，
+        // 跨设备合并（services/masteryMerge）才能既不丢数据也不自相矛盾
+        const next = recordAnswer(s.topics[topicId], questionId, correct, Date.now())
         const lv = masteryLevel(next)
         const newlyMastered = lv === 3 && !s.mastered.includes(topicId)
         const newlyAdept = lv >= 2 && !s.adept.includes(topicId)

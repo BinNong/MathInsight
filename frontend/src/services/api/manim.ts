@@ -39,6 +39,9 @@ export interface TaskStatusResponse {
       resolution: string
       fps: number
       subtitle_url?: string
+      /** 结果文件已被 24h 清理策略删除（后端按文件是否存在标注） */
+      video_expired?: boolean
+      subtitle_expired?: boolean
       estimated_duration?: number
       actual_duration?: number
       subtitle_count?: number

@@ -3,6 +3,7 @@ import Plot from '../components/Plot'
 import { calculusApi, DerivativeRequest, SecantRequest } from '../services/api'
 import { debounce } from '../utils/timing'
 import { isValidFunctionExpression } from '../utils/math'
+import { axisWithView, readViewRange, type ViewRange } from '../utils/viewRange'
 import { extendDomain } from '../utils/plot'
 import GuessStepper, { type GuessStep } from '../components/GuessStepper'
 import PageHeader from '../components/PageHeader'
@@ -220,6 +221,8 @@ export default function DerivativeTangent() {
   const [magnifierZoom, setMagnifierZoom] = useState(4)
   const [isUpdating, setIsUpdating] = useState(false)
   const [visibleHigherCurves, setVisibleHigherCurves] = useState<Set<number>>(new Set([0, 1, 2]))
+  // 用户当前的缩放 / 平移视图：重渲染与重新取数都保留它
+  const [viewRange, setViewRange] = useState<ViewRange | null>(null)
   const secantTimerRef = useRef<NodeJS.Timeout | null>(null)
   const secantIndexRef = useRef<number>(0)
   const plotRef = useRef<any>(null)
@@ -729,9 +732,16 @@ export default function DerivativeTangent() {
         }))
     : []
 
+  // 换题目（函数 / 求导点 / 模式 / 绘图范围）时回到自动定标
+  useEffect(() => {
+    setViewRange(null)
+  }, [activeMode, request.function, request.x0, request.domain_range[0], request.domain_range[1]])
+
   const baseLayout = {
-    xaxis: { title: 'x', autorange: true, zeroline: true, showspikes: false },
-    yaxis: { title: 'f(x)', autorange: true, zeroline: true, showspikes: false },
+    // uirevision + 受控 range 双保险：数据刷新（割线动画、重新取数）时保留用户的缩放与平移
+    uirevision: `derivative-${activeMode}-${request.function}-${request.x0}`,
+    xaxis: axisWithView({ title: 'x', zeroline: true, showspikes: false }, viewRange?.x),
+    yaxis: axisWithView({ title: 'f(x)', zeroline: true, showspikes: false }, viewRange?.y),
     showlegend: true,
     legend: { x: 0.02, y: 0.98 },
     dragmode: 'pan',
@@ -1289,7 +1299,12 @@ export default function DerivativeTangent() {
                       data={getCurrentPlotData()}
                       layout={getCurrentLayout()}
                       config={{ responsive: true, scrollZoom: true }}
-                      onRelayout={(e: any) => handleRelayout(e, activeMode)}
+                      onRelayout={(e: any) => {
+                        const next = readViewRange(e, viewRange)
+                        if (next === 'reset') setViewRange(null)
+                        else if (next) setViewRange(next)
+                        handleRelayout(e, activeMode)
+                      }}
                       style={{ width: '100%', height: '100%' }}
                     />
                   </div>
@@ -1358,9 +1373,7 @@ export default function DerivativeTangent() {
         infoPanels={
           hasData ? (
             <>
-              <CollapsibleSection title="导数的定义" defaultExpanded={true}>
-                {renderDefinitionBox()}
-              </CollapsibleSection>
+              {/* 内容分层：先给探索步骤与实时读数，严格定义放到说明栏最后 */}
 
               <CollapsibleSection title="探索步骤" defaultExpanded={true}>
                 {renderStepper()}
@@ -1370,6 +1383,10 @@ export default function DerivativeTangent() {
               {activeMode === 'secant' && renderSecantAnalysis()}
               {activeMode === 'linear' && renderLinearAnalysis()}
               {activeMode === 'higher' && renderHigherAnalysis()}
+
+              <CollapsibleSection title="导数的定义（严格版）" defaultExpanded={true}>
+                {renderDefinitionBox()}
+              </CollapsibleSection>
             </>
           ) : null
         }

@@ -57,7 +57,8 @@ test.describe('L2 新增实验模块', () => {
 
   test('特征值页面展示特征值与向量判定', async ({ page }) => {
     await page.goto('/mathinsight/eigenvalues')
-    await expect(page.getByText('特征值与特征向量')).toBeVisible()
+    // 页面新增了新手引导与「严格定义」折叠块，标题改用 heading 定位避免歧义
+    await expect(page.getByRole('heading', { name: /特征值与特征向量/ })).toBeVisible()
     await expect(page.getByText('特征多项式')).toBeVisible({ timeout: 15000 })
     await expect(page.getByText('是否为特征向量')).toBeVisible()
   })
@@ -66,6 +67,7 @@ test.describe('L2 新增实验模块', () => {
     await page.goto('/mathinsight/hypothesis-test')
     await expect(page.getByRole('heading', { name: '数理统计 · 假设检验' })).toBeVisible()
     await expect(page.getByText('检验结论')).toBeVisible({ timeout: 15000 })
-    await expect(page.getByText('如何解读 p 值')).toBeVisible()
+    // 引导任务卡里也提到了这个面板名，这里限定到说明栏的折叠块标题
+    await expect(page.locator('.collapsible-title', { hasText: '如何解读 p 值' })).toBeVisible()
   })
 })

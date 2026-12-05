@@ -14,6 +14,7 @@ import {
   PathIndependenceData,
 } from '../services/api'
 import PageHeader from '../components/PageHeader'
+import { ModuleGuideCard } from '../components/GuideTaskCard'
 import LoadingState from '../components/LoadingState'
 import ErrorState from '../components/ErrorState'
 
@@ -921,6 +922,9 @@ export default function VectorFieldLineIntegrals() {
         ]}
         title="向量场与线积分/面积分"
       />
+
+      {/* 新手引导任务卡：先给任务方向与前置知识，再进入交互 */}
+      <ModuleGuideCard moduleId="vector-field" />
 
       <div className="content-card" style={{ margin: '2rem auto', maxWidth: '1600px' }}>
         <div className="card-header">

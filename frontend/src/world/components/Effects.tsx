@@ -4,8 +4,9 @@ import { EffectComposer, Bloom, Vignette, SMAA } from '@react-three/postprocessi
 export default function Effects() {
   return (
     <EffectComposer multisampling={0}>
-      <Bloom intensity={0.55} luminanceThreshold={0.85} luminanceSmoothing={0.25} mipmapBlur />
-      <Vignette eskil={false} offset={0.22} darkness={0.7} />
+      {/* 阈值抬高到发光体区间：天空与地面不再被泛光糊白 */}
+      <Bloom intensity={0.65} luminanceThreshold={0.5} luminanceSmoothing={0.22} mipmapBlur />
+      <Vignette eskil={false} offset={0.24} darkness={0.62} />
       <SMAA />
     </EffectComposer>
   )

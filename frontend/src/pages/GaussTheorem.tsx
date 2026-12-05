@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import Plot from '../components/Plot'
 import { vectorFieldApi, SolidType, GaussSolidPreset, GaussTheoremData } from '../services/api'
 import PageHeader from '../components/PageHeader'
+import { ModuleGuideCard } from '../components/GuideTaskCard'
 import LoadingState from '../components/LoadingState'
 import ErrorState from '../components/ErrorState'
 import { finiteAxisRange } from '../utils/plot'
@@ -481,6 +482,9 @@ export default function GaussTheorem() {
         ]}
         title="高斯散度定理验证"
       />
+
+      {/* 新手引导任务卡：先给任务方向与前置知识，再进入交互 */}
+      <ModuleGuideCard moduleId="gauss-theorem" />
 
       <div className="content-card" style={{ margin: '2rem auto', maxWidth: '1600px' }}>
         <div className="card-header">

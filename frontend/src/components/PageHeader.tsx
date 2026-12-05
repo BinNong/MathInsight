@@ -1,4 +1,5 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { usePaletteStore } from '../stores/paletteStore'
 
 export interface BreadcrumbItem {
   label: string
@@ -20,6 +21,7 @@ export default function PageHeader({
 }: PageHeaderProps) {
   const navigate = useNavigate()
   const location = useLocation()
+  const openPalette = usePaletteStore((state) => state.open)
   const quickLinks = [
     { to: '/knowledge-map', label: '知识地图' },
     { to: '/solver', label: '解题助手' },
@@ -63,6 +65,25 @@ export default function PageHeader({
 
       <div className="detail-header-main">
         <h1 className="detail-title">{title}</h1>
+        <button
+          type="button"
+          className="quick-search-button"
+          onClick={openPalette}
+          aria-label="打开快速导航（⌘K）"
+          title="快速导航（⌘K / Ctrl+K）"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="6.5" />
+            <path d="m16 16 4 4" strokeLinecap="round" />
+          </svg>
+          <kbd>⌘K</kbd>
+        </button>
         {quickLinks.length > 0 && (
           <nav className="detail-quick-nav" aria-label="学习工具">
             {quickLinks.map((item) => (

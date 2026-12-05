@@ -49,6 +49,9 @@ BRANCH_CN = {
 DEFAULT_MODEL = 'deepseek-v4-pro'
 # DeepSeek 等推理模型的 thinking 也计入 max_tokens，需留足余量避免 JSON 被截断
 MAX_TOKENS = 12000
+# LLM 调用硬上限：内容生成在后台线程跑，超时不设上限会长期挂住调度器
+LLM_TIMEOUT_SECONDS = 120
+LLM_MAX_RETRIES = 1
 
 
 class GenerationError(Exception):
@@ -180,16 +183,23 @@ class HotspotGenerator:
             if self.protocol == 'openai':
                 # OpenAI 兼容端点（含高校/第三方网关），走 chat/completions
                 if self.base_url:
-                    self.client = openai.OpenAI(api_key=self.api_key, base_url=self.base_url)
+                    self.client = openai.OpenAI(
+                        api_key=self.api_key, base_url=self.base_url,
+                        timeout=LLM_TIMEOUT_SECONDS, max_retries=LLM_MAX_RETRIES)
                 else:
-                    self.client = openai.OpenAI(api_key=self.api_key)
+                    self.client = openai.OpenAI(
+                        api_key=self.api_key,
+                        timeout=LLM_TIMEOUT_SECONDS, max_retries=LLM_MAX_RETRIES)
             else:
                 headers = {'X-Api-Key': self.api_key} if self.api_key else None
                 if self.base_url:
                     self.client = anthropic.Anthropic(
-                        api_key=self.api_key, base_url=self.base_url, default_headers=headers)
+                        api_key=self.api_key, base_url=self.base_url, default_headers=headers,
+                        timeout=LLM_TIMEOUT_SECONDS, max_retries=LLM_MAX_RETRIES)
                 else:
-                    self.client = anthropic.Anthropic(api_key=self.api_key)
+                    self.client = anthropic.Anthropic(
+                        api_key=self.api_key,
+                        timeout=LLM_TIMEOUT_SECONDS, max_retries=LLM_MAX_RETRIES)
 
     def _call_anthropic(self, system: str, user: str, max_tokens: int) -> tuple[str, str | None]:
         kwargs = dict(

@@ -210,7 +210,7 @@ export interface CombatHooks {
   /** 怪物对玩家造成实际伤害时调用（玩家动画/红闪由 loop 处理） */
   damagePlayer: (dmg: number) => void
   /** 大招答题：loop 转发给 store，Quiz UI 答完后调用 resolve */
-  onQuiz: (q: QuizQuestion, resolve: (correct: boolean) => void) => void
+  onQuiz: (q: QuizQuestion, resolve: (correct: boolean, cancelled?: boolean) => void) => void
   /** HUD 数据同步（仅在数值变化时调用） */
   syncHud: (snap: HudSnapshot) => void
 }
@@ -314,6 +314,7 @@ export class Combat {
   private maxMpBonus = 0 // 精通奖励的灵感上限加成
   private maxHpBonus = 0 // 熟练/精通奖励的生命上限加成
   private respawnOn = true // 野外自动重生（秘境波次模式关闭）
+  private pacifist = false // 轻松模式：怪物不主动追击、不伤人
 
   /** 当前灵感上限（基础 + 精通奖励） */
   get maxMp() {
@@ -359,6 +360,13 @@ export class Combat {
     this.respawnOn = respawn
     for (const def of world.mobSpawns) this.spawnMob(def)
     this.pushHud()
+  }
+
+  /** 轻松模式：怪物不主动追击与伤害（新手把注意力放在数学上） */
+  setPacifist(v: boolean) {
+    if (this.pacifist === v) return
+    this.pacifist = v
+    if (v) for (const m of this.mobs) if (m.state === 'chase') m.state = 'return'
   }
 
   /** 顿悟 buff 是否生效 */
@@ -541,7 +549,8 @@ export class Combat {
       return false
     }
     const q = randomCalculusQuestion()
-    this.hooks.onQuiz(q, (correct) => {
+    this.hooks.onQuiz(q, (correct, cancelled) => {
+      if (cancelled) return // 玩家取消：既不施法也不扣灵感
       this.mp = 0
       const r = correct ? 12 : 6.5
       const dmg = Math.round((correct ? 80 : 32) * this.dmgMult)
@@ -748,7 +757,10 @@ export class Combat {
       const dist = Math.hypot(dx, dy)
       const distSpawn = Math.hypot(m.spawnX - m.x, m.spawnY - m.y)
 
-      if (playerAlive && dist < m.spec.aggroR && distSpawn < 11) {
+      if (this.pacifist) {
+        // 轻松模式：怪物不主动追击、不伤人
+        if (m.state === 'chase') m.state = 'return'
+      } else if (playerAlive && dist < m.spec.aggroR && distSpawn < 11) {
         m.state = 'chase'
       } else if (m.state === 'chase') {
         m.state = 'return'

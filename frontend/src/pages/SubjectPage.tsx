@@ -1,13 +1,23 @@
+import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import RouteState from '../components/RouteState'
+import SpecimenFigure from '../components/SpecimenFigure'
 import { getModulesForSubject, getSubjectById, LEARNING_MODULES } from '../data/subjects'
+import { useLearningProgress } from '../hooks/useLearningProgress'
+import { renderLatex } from '../utils/latex'
 import './Home.css'
 
-const SYMBOLS = ['∫', '∑', 'λ', '∂']
+const SUBJECT_FIGURES: Record<string, string> = {
+  calculus: 'calculus',
+  'linear-algebra': 'matrix',
+  probability: 'clt',
+}
 
 export default function SubjectPage() {
   const { subjectId } = useParams<{ subjectId: string }>()
   const subject = getSubjectById(subjectId)
+  const { recent } = useLearningProgress()
+  const recentSet = useMemo(() => new Set(recent.map((entry) => entry.id)), [recent])
 
   if (!subject) {
     return (
@@ -20,65 +30,62 @@ export default function SubjectPage() {
   }
 
   const modules = getModulesForSubject(subject.id)
+  const exploredCount = modules.filter((module) => recentSet.has(module.id)).length
+  const exploredPct = modules.length > 0 ? Math.round((exploredCount / modules.length) * 100) : 0
   const tools = LEARNING_MODULES.filter((module) => module.category === 'tool')
 
   return (
-    <div className="subject-page">
-      <header className="subject-hero" style={{ background: subject.gradient }}>
-        <div className="subject-hero-inner">
-          <Link to="/" className="back-button">
-            ← 返回学习工作台
-          </Link>
+    <div
+      className="subject-page"
+      style={{ '--subject-color': subject.color } as React.CSSProperties}
+    >
+      <header className="subject-hero">
+        <Link to="/" className="back-button">
+          ← 返回学习工作台
+        </Link>
+        <div className="subject-hero-grid">
           <div className="hero-content">
-            <p className="subject-kicker">SUBJECT EXPLORER · 学科探索</p>
-            <span className="subject-emblem" aria-hidden="true">
-              {subject.icon}
-            </span>
+            <p className="subject-kicker">学科 · {subject.englishName}</p>
             <h1 className="hero-title">{subject.name}</h1>
-            <p className="hero-subtitle">{subject.englishName}</p>
-            <div className="hero-formula">
-              <code>{subject.formula}</code>
-            </div>
+            <div
+              className="hero-formula"
+              dangerouslySetInnerHTML={{
+                __html: renderLatex(subject.formulaTex, { displayMode: true }),
+              }}
+            />
             <p className="hero-description">{subject.concept}</p>
           </div>
-        </div>
-        <div className="subject-hero-symbols" aria-hidden="true">
-          {SYMBOLS.map((symbol) => (
-            <span key={symbol}>{symbol}</span>
-          ))}
+          <div className="specimen subject-hero-figure">
+            <SpecimenFigure kind={SUBJECT_FIGURES[subject.id] ?? 'calculus'} />
+          </div>
         </div>
       </header>
 
       <main className="modules-section">
         <div className="subject-section-heading">
           <div>
-            <p className="subject-section-eyebrow">LEARNING MODULES</p>
+            <p className="subject-section-eyebrow">§ 学习路径</p>
             <h2 className="section-title">沿着学科路径，逐层建立直觉</h2>
           </div>
-          <span className="subject-module-count">{modules.length} 个交互实验</span>
+          <div className="subject-progress" title="最近访问过的实验会记录为已探索">
+            <span className="subject-progress-text">
+              已探索 <strong>{exploredCount}</strong> / {modules.length} 个实验
+            </span>
+            <div className="subject-progress-bar" aria-hidden="true">
+              <span style={{ width: `${exploredPct}%` }} />
+            </div>
+          </div>
         </div>
-        <p className="subject-concept">
-          每个模块都可以独立探索，也可以按页面中的学习说明逐步深入。
-        </p>
 
         <div className="modules-grid">
           {modules.map((module, index) => (
-            <Link
-              key={module.id}
-              to={module.path}
-              className="module-card"
-              style={
-                {
-                  animationDelay: `${index * 70}ms`,
-                  '--card-color': subject.color,
-                } as React.CSSProperties
-              }
-            >
-              <div className="module-icon" aria-hidden="true">
-                <span>{module.icon}</span>
+            <Link key={module.id} to={module.path} className="module-card">
+              <span className="module-card-meta">{String(index + 1).padStart(2, '0')}</span>
+              {recentSet.has(module.id) && <span className="module-card-explored">✓ 已探索</span>}
+              <div className="specimen">
+                <SpecimenFigure kind={module.id} />
               </div>
               <div className="module-content">
-                <span className="module-card-meta">{String(index + 1).padStart(2, '0')}</span>
                 <h3 className="module-name">{module.name}</h3>
                 <p className="module-description">{module.description}</p>
               </div>

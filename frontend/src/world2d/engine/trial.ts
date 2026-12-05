@@ -17,7 +17,7 @@ export interface TrialStatus {
 
 interface TrialHooks {
   combat: Combat
-  onQuiz: (q: QuizQuestion, resolve: (correct: boolean) => void) => void
+  onQuiz: (q: QuizQuestion, resolve: (correct: boolean, cancelled?: boolean) => void) => void
   setStatus: (s: TrialStatus | null) => void
   setObjective: (t: string) => void
   /** 持久化最佳纪录 */
@@ -183,8 +183,13 @@ export class Trial {
     c.grantReward({ mp: 15, score: this.wave, buffSec: 0 })
     c.notify(9.5, 6.4, `第 ${this.wave} 波已肃清！`, '#6ee7b7', 15)
     // 波间答题：答对全愈 + 顿悟，答错半愈
-    this.hooks.onQuiz(randomCalculusQuestion(), (correct) => {
+    this.hooks.onQuiz(randomCalculusQuestion(), (correct, cancelled) => {
       if (!this.running) return
+      if (cancelled) {
+        // 取消答题：不加血也不奖励，直接进入下一波
+        if (this.running) this.beginCountdown(4)
+        return
+      }
       if (correct) {
         c.healFull()
         c.grantReward({ mp: 0, score: 3, buffSec: 25 })

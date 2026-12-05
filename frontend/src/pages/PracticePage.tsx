@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
+import QuestionExplanation, { type RichQuestion } from '../components/QuestionExplanation'
+import SimilarPractice from '../components/SimilarPractice'
 import { MASTERY_LABEL, useMasteryStore } from '../world2d/store'
-import { QUESTION_BANK, TOPICS, type BankQuestion } from '../world2d/data/questions'
+import { QUESTION_BANK, TOPICS, relatedQuestions, type BankQuestion } from '../world2d/data/questions'
 import { formatDueAt, useReviewStore } from '../stores/reviewStore'
 import { useStudyLogStore } from '../stores/studyLogStore'
 import {
@@ -22,6 +24,7 @@ const SUBJECT_GROUPS = [
 ] as const
 
 export default function PracticePage() {
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const mode = params.get('mode') === 'review' ? 'review' : 'normal'
   const topicId = params.get('topic') || TOPICS[0].id
@@ -107,6 +110,17 @@ export default function PracticePage() {
   }
 
   const totalQuestions = QUESTION_BANK.length
+
+  // 答错后的巩固题：优先用题库标注的相似题，其次取同知识点里其它题
+  const similarQuestions = useMemo(() => {
+    if (!current || picked === null || picked === current.q.answer) return []
+    return relatedQuestions(current.q, 3)
+  }, [current, picked])
+
+  /** 把一道题交给 AI 解题助手讲解（本地引擎也能解，不需要额外配置） */
+  const askAi = (question: BankQuestion) => {
+    navigate('/solver', { state: { problem: `请讲解这道题，并说明每一步为什么这样做：${question.q}` } })
+  }
   const reviewDue = reviewQueue.length
   const wrongCount = useMemo(
     () => Object.values(topics).reduce((sum, p) => sum + p.wrong.length, 0),
@@ -212,13 +226,28 @@ export default function PracticePage() {
               {picked !== null && (
                 <div className={`practice-feedback ${picked === current.q.answer ? 'ok' : 'bad'}`} role="status">
                   <strong>{picked === current.q.answer ? '回答正确' : '回答有误'}</strong>
-                  <p>{current.q.explain}</p>
+                  <QuestionExplanation question={current.q as RichQuestion} />
                   {picked === current.q.answer && (
                     <p className="practice-next-due">
                       下次复习：{formatDueAt(reviewEntries[current.q.id]?.dueAt ?? Date.now())}
                     </p>
                   )}
-                  <button type="button" className="practice-next" onClick={next}>下一题 →</button>
+                  {picked !== current.q.answer && (
+                    <SimilarPractice
+                      questions={similarQuestions}
+                      onAnswered={(question, correct) => {
+                        record(question.topic, question.id, correct, 0)
+                        reviewRecord(question.id, correct)
+                        logAnswer(correct)
+                      }}
+                    />
+                  )}
+                  <div className="practice-feedback-actions">
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => askAi(current.q)}>
+                      让 AI 讲解这道题
+                    </button>
+                    <button type="button" className="practice-next" onClick={next}>下一题 →</button>
+                  </div>
                 </div>
               )}
             </>

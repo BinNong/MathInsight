@@ -9,9 +9,13 @@ from werkzeug.utils import secure_filename
 from app.config import Config
 from app.services.manim_service import ManimService
 from app.services.manim_task_manager import TaskStatus, manim_executor, task_manager
+from app.utils.rate_limit import rate_limit
 from app.utils.response import error_response
 
 manim_bp = Blueprint("manim", __name__)
+
+# 动画描述长度上限：描述会直接进入 LLM 提示词，过长既烧钱又放大提示注入面
+MAX_DESCRIPTION_LENGTH = 1000
 
 # 默认配置
 DEFAULT_MODEL = Config.ANTHROPIC_MODEL
@@ -40,6 +44,7 @@ task_manager.enable_persistence(_get_tasks_persist_dir())
 
 
 @manim_bp.route("/generate", methods=["POST"])
+@rate_limit(5, 60, scope="manim.generate")
 def generate_animation():
     """
     创建 Manim 动画生成任务
@@ -66,6 +71,8 @@ def generate_animation():
     description = data["description"]
     if not description or not description.strip():
         return error_response("动画描述不能为空")
+    if len(description) > MAX_DESCRIPTION_LENGTH:
+        return error_response(f"动画描述过长，请控制在 {MAX_DESCRIPTION_LENGTH} 字符以内")
 
     resolution = data.get("resolution", "720p")
     fps = data.get("fps", 30)
@@ -118,6 +125,29 @@ def generate_animation():
     }), 202
 
 
+def _annotate_result_expiry(task_dict: dict) -> dict:
+    """
+    标注结果文件是否已被清理。
+
+    下载目录里的 manim_*.mp4 / .vtt 会在 24 小时后被 cleanup 线程删除，
+    而任务记录仍然保留；若不标注，前端会拿到一个必然 404 的视频地址。
+    """
+    result = task_dict.get("result")
+    if not isinstance(result, dict):
+        return task_dict
+
+    downloads_dir = _get_downloads_dir()
+    annotated = dict(result)  # 不改动任务对象里保存的原始 result
+    for url_key, flag in (("video_url", "video_expired"), ("subtitle_url", "subtitle_expired")):
+        url = annotated.get(url_key)
+        if not url:
+            continue
+        filename = url.rsplit("/", 1)[-1]
+        annotated[flag] = not os.path.exists(os.path.join(downloads_dir, filename))
+    task_dict["result"] = annotated
+    return task_dict
+
+
 @manim_bp.route("/tasks/<task_id>", methods=["GET"])
 def get_task_status(task_id: str):
     """查询任务状态与结果"""
@@ -127,7 +157,7 @@ def get_task_status(task_id: str):
 
     return jsonify({
         "success": True,
-        "task": task.to_dict(),
+        "task": _annotate_result_expiry(task.to_dict()),
     }), 200
 
 

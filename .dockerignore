@@ -1,14 +1,43 @@
+# Docker 构建上下文忽略规则
+# 注意：Docker 的模式不带斜杠时只匹配上下文根层级，
+# 例如 node_modules 不会排除 backend/node_modules，因此统一使用 **/ 前缀。
+
 .git
+.gitignore
 .claude
-node_modules
+.workbuddy
+.pytest_cache
+
+# 依赖与虚拟环境（backend/.venv 约 312MB）
+**/node_modules
+**/.venv
+**/venv
+**/__pycache__
+**/*.pyc
+**/*.so
+
+# 与后端镜像无关的目录（Dockerfile 只 COPY backend/）
 frontend
-__pycache__
-*.pyc
-.env
-.venv
-venv
+video
+tools
+docs
+assets
+scripts
+*.tar.gz
+*.tgz
+MathInsight-package
+
+# 运行时数据与产物
 backend/media
 backend/downloads
 backend/data
-.DS_Store
+backend/tests
+**/dist
+**/out
+
+# 环境与日志
+.env
+**/.env
 *.log
+**/*.log
+.DS_Store

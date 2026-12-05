@@ -42,6 +42,10 @@ MAX_ITERATIONS = 10
 MAX_LOG_LENGTH = 4000
 # 单个任务整体超时（含 LLM 调用、代码修复与渲染），默认 15 分钟
 MAX_TOTAL_TASK_SECONDS = 900
+# 单次 LLM 调用上限：生成 Manim 代码比普通问答慢，放宽到 120s；
+# 仍远小于 SDK 默认的 600s，避免卡死请求长期占住渲染线程。
+LLM_TIMEOUT_SECONDS = 120
+LLM_MAX_RETRIES = 1
 
 
 class ManimService:
@@ -66,9 +70,15 @@ class ManimService:
                 api_key=api_key,
                 base_url=base_url,
                 default_headers=default_headers,
+                timeout=LLM_TIMEOUT_SECONDS,
+                max_retries=LLM_MAX_RETRIES,
             )
         else:
-            self.client = anthropic.Anthropic(api_key=api_key)
+            self.client = anthropic.Anthropic(
+                api_key=api_key,
+                timeout=LLM_TIMEOUT_SECONDS,
+                max_retries=LLM_MAX_RETRIES,
+            )
         self.model = model
         self.max_iterations = MAX_ITERATIONS
         self.task_manager = task_manager

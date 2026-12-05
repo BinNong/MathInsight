@@ -10,18 +10,18 @@
   gap: 8px;
   padding: 5px 8px 5px 6px;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: rgba(251, 250, 245, 0.94);
-  box-shadow: 0 2px 8px rgba(28, 26, 23, 0.08);
-  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgba(28, 26, 23, 0.08);
+  backdrop-filter: blur(8px);
 }
 
 .user-badge-seal {
   display: grid;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   place-items: center;
-  border-radius: 2px;
+  border-radius: 50%;
   background: var(--primary);
   color: #f7f0e2;
   font-family: var(--font-serif);
@@ -48,13 +48,13 @@
 
 .user-badge-menu-toggle {
   display: none;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   align-items: center;
   justify-content: center;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: 50%;
   background: transparent;
   color: var(--ink-3);
   font-size: 0.95rem;
@@ -72,27 +72,33 @@
 }
 
 .user-badge-logout {
-  padding: 4px 9px;
+  padding: 4px 11px;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--ink-3);
   font-family: inherit;
   font-size: 0.72rem;
   cursor: pointer;
-  transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease,
+    background 150ms ease;
 }
 
 .user-badge-password {
-  padding: 4px 9px;
+  padding: 4px 11px;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--ink-3);
   font-family: var(--font-serif);
   font-size: 0.72rem;
   cursor: pointer;
-  transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease,
+    background 150ms ease;
 }
 
 .user-badge-password:hover {
@@ -102,9 +108,9 @@
 }
 
 .user-badge-admin {
-  padding: 4px 9px;
+  padding: 4px 11px;
   border: 1px solid var(--primary);
-  border-radius: 3px;
+  border-radius: var(--radius-pill);
   background: var(--primary-subtle);
   color: var(--primary);
   font-family: var(--font-serif);

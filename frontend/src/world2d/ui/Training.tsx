@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useWorld2DStore, useMasteryStore, masteryLevel, MASTERY_LABEL } from '../store'
+import { useBackLayer, BACK_PRIORITY } from './back'
 import { useStudyLogStore } from '../../stores/studyLogStore'
 import {
   HALLS,
@@ -54,8 +55,12 @@ export default function Training() {
   const [picked, setPicked] = useState<number | null>(null) // -1 = 超时
   const [left, setLeft] = useState(QUESTION_SECONDS)
   const [result, setResult] = useState<ResultState | null>(null)
+  /** 上一次练的题目类型（用于「再来一组」回到选单时高亮） */
+  const [lastTopic, setLastTopic] = useState<string | null>(null)
   const sessRef = useRef(sess)
   sessRef.current = sess
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
 
   const hall = training?.hall ?? null
 
@@ -66,6 +71,18 @@ export default function Training() {
     setPicked(null)
     setResult(null)
   }, [hall])
+
+  // 统一「返回上一步」：选单阶段才真正退出修炼，答题/结算阶段退回选单
+  const backToMenu = () => {
+    setPhase('menu')
+    setSess(null)
+    setPicked(null)
+    setResult(null)
+  }
+  useBackLayer(!!hall, BACK_PRIORITY.training, () => {
+    if (phaseRef.current === 'menu') setTraining(null)
+    else backToMenu()
+  })
 
   const q: BankQuestion | null = sess ? sess.qs[sess.idx] : null
   const explaining = picked !== null
@@ -103,6 +120,7 @@ export default function Training() {
           : pickQuestions(topicId, SESSION_COUNT)
     }
     if (qs.length === 0) return
+    setLastTopic(topicId)
     setSess({ qs, idx: 0, correct: 0, streak: 0, bestStreak: 0, mode, adept: [], mastered: [] })
     setPicked(null)
     setPhase('session')
@@ -159,14 +177,10 @@ export default function Training() {
     setPhase('result')
   }
 
-  // 键盘：1-4 作答，Enter/Space 下一题，Esc 关闭
+  // 键盘：1-4 作答，Enter/Space 下一题（Esc 交给全局「返回上一步」处理）
   useEffect(() => {
     if (!hall) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') {
-        setTraining(null)
-        return
-      }
       if (phase === 'session') {
         if (!explaining && ['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
           answer(Number(e.code.slice(-1)) - 1)
@@ -199,7 +213,13 @@ export default function Training() {
           <>
             <div className="world2d-quiz-head">
               <span className="world2d-quiz-badge">{def.name} · 答题修炼</span>
-              <button className="world2d-x" onClick={() => setTraining(null)}>
+              <button
+                type="button"
+                className="world2d-x"
+                aria-label="退出修炼"
+                title="退出修炼（回到修炼馆）"
+                onClick={() => setTraining(null)}
+              >
                 ✕
               </button>
             </div>
@@ -211,9 +231,15 @@ export default function Training() {
               {topicList.map((t) => {
                 const lv = masteryLevel(topics[t.id])
                 const prog = topics[t.id]
+                const again = lastTopic === t.id
                 return (
-                  <button key={t.id} className="world2d-topic" onClick={() => startSession(t.id)}>
+                  <button
+                    key={t.id}
+                    className={`world2d-topic${again ? ' again' : ''}`}
+                    onClick={() => startSession(t.id)}
+                  >
                     <span className="world2d-topic-name">{t.name}</span>
+                    {again && <span className="world2d-topic-again">上次练的</span>}
                     <span className="world2d-topic-desc">{t.desc}</span>
                     <span className={`world2d-topic-lv lv${lv}`}>
                       {MASTERY_LABEL[lv]}
@@ -222,13 +248,21 @@ export default function Training() {
                   </button>
                 )
               })}
-              <button className="world2d-topic mixed" onClick={() => startSession('mixed')}>
+              <button
+                className={`world2d-topic mixed${lastTopic === 'mixed' ? ' again' : ''}`}
+                onClick={() => startSession('mixed')}
+              >
                 <span className="world2d-topic-name">Σ 综合试炼</span>
+                {lastTopic === 'mixed' && <span className="world2d-topic-again">上次练的</span>}
                 <span className="world2d-topic-desc">本馆全部知识点混合抽题</span>
               </button>
               {wrongCount > 0 && (
-                <button className="world2d-topic retry" onClick={() => startSession('retry')}>
+                <button
+                  className={`world2d-topic retry${lastTopic === 'retry' ? ' again' : ''}`}
+                  onClick={() => startSession('retry')}
+                >
                   <span className="world2d-topic-name">✎ 错题重练</span>
+                  {lastTopic === 'retry' && <span className="world2d-topic-again">上次练的</span>}
                   <span className="world2d-topic-desc">
                     本馆 {wrongCount} 道错题，答对移出错题本（奖励减半、无顿悟）
                   </span>
@@ -251,9 +285,9 @@ export default function Training() {
               <button
                 type="button"
                 className="world2d-x"
-                aria-label="退出本组修炼"
-                title="退出本组修炼"
-                onClick={() => setTraining(null)}
+                aria-label="返回选单"
+                title="返回选单（ESC）"
+                onClick={backToMenu}
               >
                 ✕
               </button>
@@ -296,6 +330,11 @@ export default function Training() {
                 按 1-4 快捷作答 · 每题 {QUESTION_SECONDS} 秒 · 答完显示解析
               </p>
             )}
+            <div className="world2d-training-actions">
+              <button type="button" className="world-btn" onClick={backToMenu}>
+                ← 返回选单
+              </button>
+            </div>
           </>
         )}
 
@@ -303,6 +342,15 @@ export default function Training() {
           <>
             <div className="world2d-quiz-head">
               <span className="world2d-quiz-badge">{def.name} · 修炼结算</span>
+              <button
+                type="button"
+                className="world2d-x"
+                aria-label="返回选单"
+                title="返回选单（ESC）"
+                onClick={backToMenu}
+              >
+                ✕
+              </button>
             </div>
             <div className="world2d-result">
               <div className="world2d-result-score">
@@ -345,7 +393,10 @@ export default function Training() {
               </div>
             </div>
             <div className="world2d-result-actions">
-              <button className="world-btn primary" onClick={() => setPhase('menu')}>
+              <button className="world-btn primary" onClick={backToMenu}>
+                返回选单
+              </button>
+              <button className="world-btn" onClick={backToMenu}>
                 再来一组
               </button>
               <button
