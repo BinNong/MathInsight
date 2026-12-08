@@ -71,7 +71,7 @@ function getErrorMessage(err: unknown): string {
 function friendlyMessage(raw: string): string {
   if (!raw) return '操作失败，请稍后重试'
   if (raw.includes('未配置 LLM API 密钥') || raw.includes('尚未配置')) {
-    return 'AI 解题服务还没有配置（缺少 LLM 密钥）。系统会自动改用本地符号引擎，能解极限、导数、积分、泰勒展开、矩阵和方程；其它题型请换一种更标准的写法，或先去题库练习。'
+    return 'AI 解题服务还没有配置（缺少 LLM 密钥）。系统会自动改用本地符号引擎，能解极限、导数、积分、泰勒展开、矩阵和方程；其它题型请换一种更标准的写法，例如「求极限 lim(x→0) sin(x)/x」「求 f(x) = x**3 - 3*x 的极值」「计算 ∫_0^1 x**2 dx」「求矩阵 [[1, 2], [3, 4]] 的特征值」，或先去题库练习。'
   }
   if (raw.includes('暂时不可用')) return 'AI 服务暂时连不上，请稍后重试。'
   if (raw.includes('过于频繁')) return '请求太频繁了，请等几秒再试。'
@@ -148,7 +148,10 @@ function StepCard({
   hintLoading,
 }: StepCardProps) {
   return (
-    <div id={`solver-step-${step.index}`} className={`solver-step-card ${isExpanded ? 'expanded' : ''}`}>
+    <div
+      id={`solver-step-${step.index}`}
+      className={`solver-step-card ${isExpanded ? 'expanded' : ''}`}
+    >
       <button className="solver-step-header" onClick={onToggle}>
         <span className="solver-step-number">{step.index}</span>
         <span className="solver-step-title">{step.title}</span>
@@ -287,9 +290,7 @@ export default function MathSolver() {
     contextHandledRef.current = contextKey
 
     clearSession(false)
-    setProblem(
-      incomingProblem || `请出一道围绕「${name}」的高等数学练习题，并给出分步解析。`
-    )
+    setProblem(incomingProblem || `请出一道围绕「${name}」的高等数学练习题，并给出分步解析。`)
     const contextSubject = SUBJECT_OPTIONS.some((option) => option.value === context?.subject)
       ? (context?.subject as SolverSubject)
       : 'auto'
@@ -862,7 +863,8 @@ export default function MathSolver() {
                 <li>右侧这里汇总知识点、前置知识、最终答案与步骤导航。</li>
               </ol>
               <p className="solver-engine-note">
-                AI 服务不可用时，系统会自动改用本地符号引擎，支持极限、导数与极值、积分、泰勒展开、矩阵和方程。
+                AI
+                服务不可用时，系统会自动改用本地符号引擎，支持极限、导数与极值、积分、泰勒展开、矩阵和方程。
               </p>
             </CollapsibleSection>
           )

@@ -99,6 +99,65 @@ export const TOPICS: TopicDef[] = [
   { id: 'distributions', hall: 'probability', name: '随机变量与分布', desc: '期望方差、二项/泊松/正态/指数分布' },
   { id: 'central-limit', hall: 'probability', name: '中心极限定理', desc: '样本均值、标准误、大数定律' },
   { id: 'hypothesis-testing', hall: 'probability', name: '假设检验', desc: 'p 值、显著性水平、z/t 检验' },
+  // 微积分进阶（主站练习；2D 小镇只有三馆，这些主题不进游戏）
+  { id: 'integral-app', hall: 'integral', name: '定积分的应用', desc: '面积、旋转体体积、弧长、平均值与变力做功' },
+  {
+    id: 'ode',
+    hall: 'calculus-advanced',
+    name: '微分方程',
+    desc: '可分离变量、一阶线性与二阶常系数线性方程',
+  },
+  {
+    id: 'fourier-series',
+    hall: 'calculus-advanced',
+    name: '傅里叶级数',
+    desc: '傅里叶系数、奇偶简化、收敛条件与帕塞瓦尔等式',
+  },
+  {
+    id: 'multivariable',
+    hall: 'calculus-advanced',
+    name: '多元函数与极值',
+    desc: '偏导数、全微分、梯度、极值与重积分',
+  },
+  {
+    id: 'vector-calculus',
+    hall: 'calculus-advanced',
+    name: '向量场与场论',
+    desc: '曲线积分、格林公式、曲面积分、高斯与斯托克斯公式',
+  },
+  // 线性代数进阶
+  {
+    id: 'vector-space',
+    hall: 'linear-algebra',
+    name: '秩、线性相关性与基维数',
+    desc: '矩阵的秩、线性无关组、基与维数、线性变换',
+  },
+  {
+    id: 'orthogonal-svd',
+    hall: 'linear-algebra',
+    name: '正交化与奇异值分解',
+    desc: '施密特正交化、实对称矩阵谱定理与 SVD',
+  },
+  // 概率统计进阶
+  {
+    id: 'conditional-probability',
+    hall: 'probability',
+    name: '条件概率与贝叶斯',
+    desc: '乘法公式、全概率公式、贝叶斯公式与独立性',
+  },
+  {
+    id: 'estimation',
+    hall: 'probability',
+    name: '参数估计与置信区间',
+    desc: '矩估计、最大似然、抽样分布与置信区间',
+  },
+  {
+    id: 'regression-anova',
+    hall: 'probability',
+    name: '回归与方差分析',
+    desc: '最小二乘回归、决定系数与单因素方差分析',
+  },
+  { id: 'markov-chain', hall: 'probability', name: '马尔可夫链', desc: '转移矩阵、状态分类、平稳分布与极限分布' },
 ]
 
 // 题库数据由后端 JSON 生成，运行 python3 scripts/sync_question_bank.py 同步。

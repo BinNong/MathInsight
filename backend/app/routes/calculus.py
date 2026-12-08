@@ -54,6 +54,49 @@ def epsilon_delta_limit():
         return math_error_response('calculation')
 
 
+@calculus_bp.route('/limit/sequence', methods=['POST'])
+def sequence_limit():
+    """
+    数列极限 ε-N 可视化数据
+
+    请求参数:
+    {
+        "sequence": "1/n",     # 数列通项，变量为 n
+        "epsilon": 0.2,        # 允许的误差
+        "max_terms": 60,       # 返回给前端画图的项数（2-200）
+        "limit": null          # 可选：手填极限值 A，缺省用算出来的极限
+    }
+    """
+    data = request.json
+    is_valid, error = validate_request_data(data)
+    if not is_valid:
+        return error_response(error)
+
+    is_valid, epsilon = safe_float(data.get('epsilon', 0.2), 'epsilon')
+    if not is_valid or epsilon <= 0:
+        return error_response('epsilon 必须为正数')
+    is_valid, max_terms = safe_int(data.get('max_terms', 60), 'max_terms', min_value=2, max_value=200)
+    if not is_valid:
+        return error_response(max_terms)
+
+    assumed_limit = None
+    if data.get('limit') is not None:
+        is_valid, assumed_limit = safe_float(data.get('limit'), 'limit')
+        if not is_valid:
+            return error_response(assumed_limit)
+
+    expr_str = data.get('sequence', '1/n')
+    try:
+        result = CalculusService.sequence_limit_visualization(
+            expr_str, epsilon, max_terms, assumed_limit
+        )
+        return success_response(result)
+    except (ValueError, sp.SympifyError):
+        return math_error_response('parse')
+    except Exception:
+        return math_error_response('calculation')
+
+
 @calculus_bp.route('/limit/verify-delta', methods=['POST'])
 def verify_delta():
     """验证学生手动拖选的 δ 是否满足给定 ε（用于图上拖拽试探）"""

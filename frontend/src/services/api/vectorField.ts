@@ -423,6 +423,8 @@ export interface SurfaceIntegralData {
     R: number[][]
   }
   flux_density: number[][]
+  /** 真实面积元 dS = |r_u × r_v|；normal.magnitude 在退化点处被替换成 1，不能当面积元用 */
+  dS?: number[][]
   orientation: string
   field: { P: string; Q: string; R: string }
 }

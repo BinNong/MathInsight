@@ -21,6 +21,7 @@ const PracticePage = lazy(() => import('./pages/PracticePage'))
 const Home = lazy(() => import('./pages/Home'))
 const SubjectPage = lazy(() => import('./pages/SubjectPage'))
 const EpsilonDeltaLimit = lazy(() => import('./pages/EpsilonDeltaLimit'))
+const SequenceLimit = lazy(() => import('./pages/SequenceLimit'))
 const DerivativeTangent = lazy(() => import('./pages/DerivativeTangent'))
 const MatrixTransform = lazy(() => import('./pages/MatrixTransform'))
 const ProbabilitySim = lazy(() => import('./pages/ProbabilitySim'))
@@ -28,6 +29,7 @@ const CentralLimitTheorem = lazy(() => import('./pages/CentralLimitTheorem'))
 const ProbabilityDistributions = lazy(() => import('./pages/ProbabilityDistributions'))
 const TaylorSeries = lazy(() => import('./pages/TaylorSeries'))
 const RiemannIntegral = lazy(() => import('./pages/RiemannIntegral'))
+const IntegralApplications = lazy(() => import('./pages/IntegralApplications'))
 const MultivariateFunction = lazy(() => import('./pages/MultivariateFunction'))
 const VectorFieldLineIntegrals = lazy(() => import('./pages/VectorFieldLineIntegrals'))
 const VectorField3D = lazy(() => import('./pages/VectorField3D'))
@@ -35,7 +37,9 @@ const SurfaceIntegrals = lazy(() => import('./pages/SurfaceIntegrals'))
 const GaussTheorem = lazy(() => import('./pages/GaussTheorem'))
 const DirectionField = lazy(() => import('./pages/DirectionField'))
 const Eigenvalues = lazy(() => import('./pages/Eigenvalues'))
+const LinearSystems = lazy(() => import('./pages/LinearSystems'))
 const HypothesisTesting = lazy(() => import('./pages/HypothesisTesting'))
+const BayesTheorem = lazy(() => import('./pages/BayesTheorem'))
 const ManimAnimation = lazy(() => import('./pages/ManimAnimation'))
 const MathSolver = lazy(() => import('./pages/MathSolver'))
 const KnowledgeMap = lazy(() => import('./pages/KnowledgeMap'))
@@ -145,6 +149,7 @@ function AppRoutes() {
               <Route path="/" element={<Home />} />
               <Route path="/subject/:subjectId" element={<SubjectPage />} />
               <Route path="/limit" element={<EpsilonDeltaLimit />} />
+              <Route path="/sequence-limit" element={<SequenceLimit />} />
               <Route path="/derivative" element={<DerivativeTangent />} />
               <Route path="/taylor" element={<TaylorSeries />} />
               <Route path="/matrix" element={<MatrixTransform />} />
@@ -152,6 +157,7 @@ function AppRoutes() {
               <Route path="/clt" element={<CentralLimitTheorem />} />
               <Route path="/distributions" element={<ProbabilityDistributions />} />
               <Route path="/integration" element={<RiemannIntegral />} />
+              <Route path="/integral-applications" element={<IntegralApplications />} />
               <Route path="/multivariate" element={<MultivariateFunction />} />
               <Route path="/vector-field" element={<VectorFieldLineIntegrals />} />
               <Route path="/vector-field-3d" element={<VectorField3D />} />
@@ -159,7 +165,9 @@ function AppRoutes() {
               <Route path="/gauss-theorem" element={<GaussTheorem />} />
               <Route path="/direction-field" element={<DirectionField />} />
               <Route path="/eigenvalues" element={<Eigenvalues />} />
+              <Route path="/linear-systems" element={<LinearSystems />} />
               <Route path="/hypothesis-test" element={<HypothesisTesting />} />
+              <Route path="/bayes" element={<BayesTheorem />} />
               <Route path="/manim" element={<ManimAnimation />} />
               <Route path="/solver" element={<MathSolver />} />
               <Route path="/knowledge-map" element={<KnowledgeMap />} />

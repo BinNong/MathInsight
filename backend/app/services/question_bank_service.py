@@ -12,15 +12,22 @@ _BANK_PATH = Path(__file__).resolve().parent.parent / 'resources' / 'question_ba
 SOLVER_TOPIC_TO_QUIZ = {
     'limit': ['limit-calc', 'limit-continuity'],
     'derivative': ['deriv-calc', 'deriv-app'],
-    'integral': ['integral-indef', 'integral-def'],
+    'integral': ['integral-indef', 'integral-def', 'integral-app'],
     'taylor': ['series'],
-    'series': ['series'],
-    'matrix': ['matrix-basics'],
-    'linear-system': ['linear-systems'],
-    'eigenvalue': ['eigenvalues'],
-    'probability': ['probability-basics'],
+    'series': ['series', 'fourier-series'],
+    'matrix': ['matrix-basics', 'vector-space'],
+    'linear-system': ['linear-systems', 'vector-space'],
+    'eigenvalue': ['eigenvalues', 'orthogonal-svd'],
+    'probability': ['probability-basics', 'conditional-probability'],
     'distribution': ['distributions'],
-    'hypothesis-test': ['hypothesis-testing'],
+    'hypothesis-test': ['hypothesis-testing', 'estimation', 'regression-anova'],
+    # 解题助手自己的标签（solver_service.VALID_TOPICS）对应到题库主题
+    'differential-equation': ['ode'],
+    'multivariate': ['multivariable'],
+    'vector-field': ['vector-calculus'],
+    'line-integral': ['vector-calculus'],
+    'surface-integral': ['vector-calculus'],
+    'optimization': ['deriv-app', 'multivariable'],
 }
 
 # exclude 允许传单个 id 或 id 列表（保持向后兼容）

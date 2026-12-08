@@ -17,6 +17,34 @@ interface TipState {
 
 const TIP_MAX_WIDTH = 300
 
+/** 找出控件对应的标签文字 */
+function readLabel(target: HTMLElement): string {
+  // 按钮没有标签：用按钮自己的文字去匹配
+  if (target.tagName === 'BUTTON') return (target.textContent ?? '').trim().slice(0, 24)
+  const field = target.closest('.form-group')
+  const fieldLabel = field?.querySelector('label')?.textContent
+  if (fieldLabel?.trim()) return fieldLabel
+  const wrapping = target.closest('label')?.textContent
+  if (wrapping?.trim()) return wrapping
+  const previous = target.previousElementSibling
+  if (
+    previous &&
+    (previous.tagName === 'LABEL' ||
+      (previous.tagName === 'SPAN' &&
+        previous.parentElement?.classList.contains('slider-container')))
+  ) {
+    const text = previous.textContent
+    if (text?.trim()) return text
+  }
+  const aria = target.getAttribute('aria-label')
+  if (aria?.trim()) return aria
+  // 最后退回所在分区的标题（例如「分布类型」「基础分布」）
+  const sectionTitle = target
+    .closest('.form-section')
+    ?.querySelector('.form-section-title')?.textContent
+  return sectionTitle?.trim() ?? ''
+}
+
 /**
  * 给控件区加悬浮提示：鼠标停在控件或它的标签上，就显示这个控件是干什么的。
  *
@@ -30,17 +58,15 @@ export default function ControlTips({ tips, children, className }: ControlTipsPr
 
   const resolveTip = useCallback(
     (target: HTMLElement): string | undefined => {
-      const explicit = target.closest('[data-tip]')?.getAttribute('data-tip')
+      const explicit =
+        target.closest('[data-tip]')?.getAttribute('data-tip') ??
+        target.previousElementSibling?.getAttribute('data-tip')
       if (explicit) return explicit
       if (!tips) return undefined
-      const field = target.closest('.form-group')
-      if (field) {
-        const label = field.querySelector('label')?.textContent ?? ''
-        const found = findControlTip(tips, label)
-        if (found) return found
-      }
-      const aria = target.getAttribute('aria-label')
-      return aria ? findControlTip(tips, aria) : undefined
+      // 标签的写法各页面不统一：.form-group 里的 label、包住控件的 label、
+      // 紧挨着的兄弟 label、slider 里的 span、aria-label 都认
+      const label = readLabel(target)
+      return label ? findControlTip(tips, label) : undefined
     },
     [tips]
   )

@@ -1,3 +1,4 @@
+import json
 import os
 
 import pytest
@@ -35,6 +36,90 @@ class TestCalculusEndpoints:
         data = response.get_json()
         assert data['success'] is True
         assert data['data']['delta_values']['delta'] > 0
+
+    def test_sequence_limit(self, client):
+        response = client.post('/api/calculus/limit/sequence', json={
+            'sequence': '1/n',
+            'epsilon': 0.2,
+            'max_terms': 20,
+        })
+        assert response.status_code == 200
+        data = response.get_json()['data']
+        assert abs(data['limit'] - 0.0) < 1e-12
+        assert data['assumed'] is False
+        assert data['exists'] is True
+        # a_5 = 0.2 不小于 ε，a_6 起全部小于 ε，所以最小 N 是 6
+        assert data['N'] == 6
+        assert len(data['terms']) == 20
+
+    def test_sequence_limit_oscillating_convergent(self, client):
+        # (-1)**n/n 震荡但收敛：sp.limit 算不出，limit_seq 可以
+        data = client.post('/api/calculus/limit/sequence', json={
+            'sequence': '(-1)**n/n', 'epsilon': 0.2, 'max_terms': 10,
+        }).get_json()['data']
+        assert abs(data['limit'] - 0.0) < 1e-12
+        assert data['exists'] is True
+
+    def test_sequence_limit_divergent(self, client):
+        data = client.post('/api/calculus/limit/sequence', json={
+            'sequence': '(-1)**n', 'epsilon': 0.2, 'max_terms': 10,
+        }).get_json()['data']
+        assert data['has_limit'] is False
+        assert data['exists'] is False
+        assert data['N'] is None
+
+    def test_sequence_limit_assumed_wrong_limit(self, client):
+        # 手填一个错的极限值：应找不到 N，最后一个反例落在扫描范围末尾
+        data = client.post('/api/calculus/limit/sequence', json={
+            'sequence': '1/n', 'epsilon': 0.2, 'max_terms': 10, 'limit': 0.5,
+        }).get_json()['data']
+        assert data['assumed'] is True
+        assert data['exists'] is False
+        assert abs(data['computed_limit'] - 0.0) < 1e-12
+        assert data['last_violation']['n'] == data['scan_terms']
+
+    def test_sequence_limit_rejects_nonpositive_epsilon(self, client):
+        resp = client.post('/api/calculus/limit/sequence', json={
+            'sequence': '1/n', 'epsilon': 0,
+        })
+        assert resp.status_code == 400
+
+    def test_sequence_limit_rejects_unknown_variable(self, client):
+        resp = client.post('/api/calculus/limit/sequence', json={
+            'sequence': '1/k', 'epsilon': 0.2,
+        })
+        assert resp.status_code == 400
+
+    def test_secant_non_differentiable_returns_valid_json(self, client):
+        # abs(x) 在 0 处不可导：切线斜率算出来是 NaN，响应必须仍是合法 JSON
+        response = client.post('/api/calculus/derivative/secant-approximation', json={
+            'function': 'abs(x)',
+            'x0': 0,
+            'h_values': [1.0, -1.0, 0.5, -0.5],
+            'domain_range': [-2, 2],
+        })
+        assert response.status_code == 200
+        body = json.loads(response.data)  # 非法 JSON 会在这里抛错
+        assert body['success'] is True
+        assert body['data']['animation']['target_slope'] is None
+        assert len(body['data']['secants']) == 4
+
+    def test_tangent_non_differentiable_returns_valid_json(self, client):
+        response = client.post('/api/calculus/derivative/tangent', json={
+            'function': 'abs(x)', 'x0': 0, 'domain_range': [-2, 2],
+        })
+        assert response.status_code == 200
+        body = json.loads(response.data)
+        assert body['success'] is True
+
+    def test_tangent_abs_at_differentiable_point(self, client):
+        # abs(x) 在 2 处可导，但 sympy 给不出符号导数；接口应回退到数值差商而不是报错
+        response = client.post('/api/calculus/derivative/tangent', json={
+            'function': 'abs(x)', 'x0': 2, 'domain_range': [-1, 4],
+        })
+        assert response.status_code == 200
+        body = json.loads(response.data)
+        assert abs(body['data']['tangent_line']['slope'] - 1.0) < 1e-4
 
     def test_verify_delta(self, client):
         # 足够小的 δ 应验证通过，过大的 δ 应失败并有反例

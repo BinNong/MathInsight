@@ -28,14 +28,11 @@
   flex-shrink: 0;
 }
 
+/* 气泡：fixed 定位、只在打开时渲染，不会把文档撑宽（窄屏不出现横向滚动条） */
 .hover-tip-bubble {
-  position: absolute;
-  z-index: 40;
-  left: 50%;
-  bottom: calc(100% + 8px);
-  transform: translateX(-50%);
-  width: max-content;
-  max-width: min(320px, 80vw);
+  position: fixed;
+  z-index: 60;
+  transform: translateY(-100%);
   padding: 0.5rem 0.65rem;
   border-radius: var(--radius-md);
   background: var(--slate);
@@ -46,17 +43,19 @@
   line-height: 1.5;
   text-align: left;
   box-shadow: var(--shadow-lg);
-  opacity: 0;
-  visibility: hidden;
   pointer-events: none;
-  transition: opacity var(--transition-fast);
+  animation: hover-tip-in 120ms ease-out;
 }
 
-.hover-tip:hover .hover-tip-bubble,
-.hover-tip:focus-visible .hover-tip-bubble,
-.hover-tip.pinned .hover-tip-bubble {
-  opacity: 1;
-  visibility: visible;
+@keyframes hover-tip-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-100% + 4px));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-100%);
+  }
 }
 
 .hover-tip:focus-visible {

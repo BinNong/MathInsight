@@ -1693,6 +1693,140 @@ input[type='range']:focus-visible::-moz-range-thumb {
   color: var(--primary);
 }
 
+/* =====================================================
+   可视化通用件：舞台、读数条、提示块
+   各实验页共用；页面只往里放内容，不各自造样式
+   ===================================================== */
+
+/* 舞台：读数条在上、图在下；图不再绝对定位铺满 */
+.viz-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.viz-stage .visualization-plot-wrapper {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+}
+
+/* 实时读数条：把定义里的条件写成当前状态的具体数值。
+   整条是一个网格，多行共用列宽，数值上下对齐；列数用 .cols-N 覆盖。 */
+.viz-readout {
+  flex: none;
+  display: grid;
+  grid-template-columns: auto auto auto auto;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper);
+  border: 1px solid var(--rule-light);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.viz-readout.cols-2 {
+  grid-template-columns: auto auto;
+}
+
+.viz-readout.cols-3 {
+  grid-template-columns: auto auto auto;
+}
+
+.viz-readout-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+
+.viz-readout-title {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.viz-readout-formula {
+  color: var(--text-muted);
+}
+
+.viz-readout-side {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.viz-readout-cell {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.viz-readout-cell b {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.viz-readout-cell.ok {
+  color: var(--success);
+}
+
+.viz-readout-cell.bad {
+  color: var(--warning);
+}
+
+/* 说明栏里的补充提示：验证不通过、结论反常时出现 */
+.viz-note {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--warning-subtle);
+  border-left: 2px solid var(--warning);
+  border-radius: 4px;
+  font-size: 0.8125rem;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+/* 趋近进度滑块：手动拖动当前点 */
+.limit-scrub-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 160px;
+  min-width: 140px;
+}
+
+.limit-scrub-control label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.limit-scrub-control input {
+  flex: 1;
+}
+
+@media (max-width: 768px) {
+  .viz-readout,
+  .viz-readout.cols-2,
+  .viz-readout.cols-3 {
+    grid-template-columns: 1fr 1fr;
+    gap: 2px var(--space-2);
+  }
+
+  .viz-readout-side {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (max-width: 768px) {
   .limit-stepper {
     grid-template-columns: 1fr;

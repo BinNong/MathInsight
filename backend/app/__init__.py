@@ -19,11 +19,13 @@ from app.routes.hotspots import hotspots_bp
 from app.routes.auth import auth_bp
 from app.routes.admin import admin_bp
 from app.utils.cleanup import cleanup_manim_temp_files, schedule_periodic_cleanup
-from app.utils.response import error_response
+from app.utils.response import error_response, SafeJSONProvider
 
 
 def create_app():
     app = Flask(__name__)
+    # 非有限浮点数（NaN / Infinity）统一写成 null，保证所有接口返回合法 JSON
+    app.json = SafeJSONProvider(app)
     app.config['MAX_CONTENT_LENGTH'] = 1024 * 1024
     # 账号系统：签名令牌密钥 + 初始化 SQLite 数据库
     app.config['SECRET_KEY'] = auth.get_or_create_secret_key()

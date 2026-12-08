@@ -177,8 +177,24 @@ class TestSolverService:
         """题库未覆盖的主题不会返回题库题（LLM 现编路径由 mock 测试覆盖）"""
         service = MathSolverService(api_key='test')
         with patch.object(service, '_call_llm', return_value=json.dumps({'problems': []})):
-            # differential-equation 不在题库映射内，走 LLM 路径
-            assert service.generate_similar('解微分方程', 'differential-equation', count=2) == []
+            # 'other' 不在题库映射内，走 LLM 路径
+            # （differential-equation 已有 ode 题库主题，不再是未覆盖主题）
+            assert service.generate_similar('随便一道题', 'other', count=2) == []
+
+    def test_generate_similar_covers_new_bank_topics(self):
+        """题库扩容后，解题助手的微分方程/多元/向量场等标签也能命中结构化题库"""
+        service = MathSolverService(api_key=None)
+        for topic in (
+            'differential-equation',
+            'multivariate',
+            'vector-field',
+            'line-integral',
+            'surface-integral',
+            'optimization',
+        ):
+            problems = service.generate_similar('示例题', topic, count=2)
+            assert problems, f'{topic} 应命中题库'
+            assert all(item.get('source') == 'bank' for item in problems), topic
 
 
 class TestSolutionVerification:

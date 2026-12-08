@@ -16,6 +16,7 @@ from app.utils.math_utils import (
     is_function_defined_at,
     estimate_side_limits,
     generate_approach_points,
+    analyze_sequence_limit,
     analyze_derivative,
     estimate_linear_approximation_error,
     find_critical_points,
@@ -104,7 +105,7 @@ class CalculusService:
         # 生成趋近动画点
         approach_distance = min(delta * 2, (domain_range[1] - domain_range[0]) / 2, 2.0)
         approach_points = generate_approach_points(
-            func_str, x0, L, side='both', num_points=40,
+            func_str, x0, L, side='both', num_points=120,
             max_distance=approach_distance
         )
 
@@ -149,6 +150,23 @@ class CalculusService:
                 'x0_defined': x0_defined
             }
         }
+
+    @staticmethod
+    def sequence_limit_visualization(expr_str: str, epsilon: float, max_terms: int = 60,
+                                     assumed_limit: float | None = None) -> Dict[str, Any]:
+        """
+        生成数列极限（ε-N）可视化数据
+
+        Args:
+            expr_str: 数列通项表达式，变量为 n
+            epsilon: 允许的误差
+            max_terms: 返回给前端画图的项数
+            assumed_limit: 用户手填的极限值，缺省用算出来的极限
+
+        Returns:
+            dict: 前 max_terms 项、极限值、满足条件的最小 N 与验证结果
+        """
+        return analyze_sequence_limit(expr_str, epsilon, max_terms, assumed_limit=assumed_limit)
 
     @staticmethod
     def derivative_visualization(func_str: str, x0: float, domain_range: list) -> Dict[str, Any]:

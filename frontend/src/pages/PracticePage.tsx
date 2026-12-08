@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
 import QuestionExplanation, { type RichQuestion } from '../components/QuestionExplanation'
 import SimilarPractice from '../components/SimilarPractice'
@@ -8,6 +8,7 @@ import { QUESTION_BANK, TOPICS, relatedQuestions, type BankQuestion } from '../w
 import { formatDueAt, useReviewStore } from '../stores/reviewStore'
 import { useStudyLogStore } from '../stores/studyLogStore'
 import {
+  TOPIC_ROUTES,
   dueReviewItems,
   topicMastery,
   useMasteryTopics,
@@ -18,7 +19,7 @@ import './PracticePage.css'
 const DIFFICULTY_LABEL = ['', '基础', '进阶', '挑战']
 
 const SUBJECT_GROUPS = [
-  { id: 'calculus', name: '微积分', halls: ['limit', 'derivative', 'integral'] },
+  { id: 'calculus', name: '微积分', halls: ['limit', 'derivative', 'integral', 'calculus-advanced'] },
   { id: 'linear-algebra', name: '线性代数', halls: ['linear-algebra'] },
   { id: 'probability', name: '概率统计', halls: ['probability'] },
 ] as const
@@ -179,6 +180,11 @@ export default function PracticePage() {
             <div>
               <h2>{mode === 'review' ? '错题复习' : topic.name}</h2>
               <p>{mode === 'review' ? '温故而知新，把错题变成真正掌握的知识' : topic.desc}</p>
+              {mode === 'normal' && TOPIC_ROUTES[topic.id] && (
+                <Link className="btn btn-ghost btn-sm" to={TOPIC_ROUTES[topic.id]}>
+                  去看「{topic.name}」的可视化 →
+                </Link>
+              )}
             </div>
             <div className="practice-mastery">
               <span>{mode === 'review' ? '待复习' : '掌握度'}</span>
@@ -243,6 +249,14 @@ export default function PracticePage() {
                     />
                   )}
                   <div className="practice-feedback-actions">
+                    {picked !== current.q.answer && TOPIC_ROUTES[current.topicId] && (
+                      <Link
+                        className="btn btn-ghost btn-sm"
+                        to={TOPIC_ROUTES[current.topicId]}
+                      >
+                        回到可视化补一补 →
+                      </Link>
+                    )}
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => askAi(current.q)}>
                       让 AI 讲解这道题
                     </button>

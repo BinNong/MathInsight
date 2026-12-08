@@ -12,6 +12,18 @@ from app.utils.math_utils import _safe_parse
 _trapezoid = np.trapezoid if hasattr(np, 'trapezoid') else np.trapz
 
 
+def _as_grid(value, shape):
+    """把 lambdify 的求值结果统一成给定形状的网格。
+
+    分量是常数时（例如 R = '0'）lambdify 返回标量，直接 tolist() 会变成一个数字
+    而不是网格，前端按下标取值就会崩。这里统一广播成完整网格。
+    """
+    arr = np.asarray(value, dtype=float)
+    if arr.shape != tuple(shape):
+        arr = np.broadcast_to(arr, tuple(shape)).copy()
+    return arr
+
+
 class VectorFieldService:
     """向量场与线积分服务类"""
 
@@ -196,13 +208,13 @@ class VectorFieldService:
             # 计算旋度 curl(F) = ∂Q/∂x - ∂P/∂y
             curl_expr = sp.diff(Q, x) - sp.diff(P, y)
             curl_func = sp.lambdify((x, y), curl_expr, 'numpy')
-            Curl = curl_func(X, Y)
+            Curl = _as_grid(curl_func(X, Y), X.shape)
             Curl = np.where(np.isnan(Curl) | np.isinf(Curl), 0, Curl)
 
             # 计算散度 div(F) = ∂P/∂x + ∂Q/∂y
             div_expr = sp.diff(P, x) + sp.diff(Q, y)
             div_func = sp.lambdify((x, y), div_expr, 'numpy')
-            Div = div_func(X, Y)
+            Div = _as_grid(div_func(X, Y), X.shape)
             Div = np.where(np.isnan(Div) | np.isinf(Div), 0, Div)
 
             # 归一化箭头长度（用于更好的可视化）
@@ -412,19 +424,21 @@ class VectorFieldService:
                 x_func = sp.lambdify(t, x_expr, 'numpy')
                 y_func = sp.lambdify(t, y_expr, 'numpy')
 
-                x_vals = x_func(t_vals)
-                y_vals = y_func(t_vals)
+                # 常数表达式（竖直/水平线段）会让 lambdify 返回标量，
+                # 统一广播成与采样点等长的数组，否则 tolist() 会报错或返回标量
+                x_vals = _as_grid(x_func(t_vals), t_vals.shape)
+                y_vals = _as_grid(y_func(t_vals), t_vals.shape)
 
                 # 计算沿路径的向量场分量
                 P_func = sp.lambdify((x_sym, y_sym), P, 'numpy')
                 Q_func = sp.lambdify((x_sym, y_sym), Q, 'numpy')
 
-                u_vals = P_func(x_vals, y_vals)
-                v_vals = Q_func(x_vals, y_vals)
+                u_vals = _as_grid(P_func(x_vals, y_vals), t_vals.shape)
+                v_vals = _as_grid(Q_func(x_vals, y_vals), t_vals.shape)
 
                 # 计算切向量和法向量
-                dx_dt_vals = sp.lambdify(t, dx_dt, 'numpy')(t_vals)
-                dy_dt_vals = sp.lambdify(t, dy_dt, 'numpy')(t_vals)
+                dx_dt_vals = _as_grid(sp.lambdify(t, dx_dt, 'numpy')(t_vals), t_vals.shape)
+                dy_dt_vals = _as_grid(sp.lambdify(t, dy_dt, 'numpy')(t_vals), t_vals.shape)
 
                 # 归一化切向量
                 tangent_mag = np.sqrt(dx_dt_vals**2 + dy_dt_vals**2) + 1e-10
@@ -1118,10 +1132,10 @@ class VectorFieldService:
             V = Q_func(X, Y, Z)
             W = R_func(X, Y, Z)
 
-            # 确保是numpy数组
-            U = np.asarray(U)
-            V = np.asarray(V)
-            W = np.asarray(W)
+            # 确保是numpy数组，并把常数分量广播成完整网格
+            U = _as_grid(U, X.shape)
+            V = _as_grid(V, X.shape)
+            W = _as_grid(W, X.shape)
 
             # 处理 NaN 和 Inf
             U = np.where(np.isnan(U) | np.isinf(U), 0, U)
@@ -1145,10 +1159,10 @@ class VectorFieldService:
             curl_z_func = sp.lambdify((x, y, z), curl_z_expr, 'numpy')
             div_func = sp.lambdify((x, y, z), div_expr, 'numpy')
 
-            Curl_x = curl_x_func(X, Y, Z)
-            Curl_y = curl_y_func(X, Y, Z)
-            Curl_z = curl_z_func(X, Y, Z)
-            Div = div_func(X, Y, Z)
+            Curl_x = _as_grid(curl_x_func(X, Y, Z), X.shape)
+            Curl_y = _as_grid(curl_y_func(X, Y, Z), X.shape)
+            Curl_z = _as_grid(curl_z_func(X, Y, Z), X.shape)
+            Div = _as_grid(div_func(X, Y, Z), X.shape)
 
             # 处理数值问题
             Curl_x = np.where(np.isnan(Curl_x) | np.isinf(Curl_x), 0, Curl_x)
@@ -1750,6 +1764,11 @@ class VectorFieldService:
                 normal_x = np.where(np.isnan(normal_x) | np.isinf(normal_x), 0, normal_x)
                 normal_y = np.where(np.isnan(normal_y) | np.isinf(normal_y), 0, normal_y)
                 normal_z = np.where(np.isnan(normal_z) | np.isinf(normal_z), 0, normal_z)
+                # 真实面积元 dS = |r_u × r_v|。极点等退化点处它就是 0，
+                # 而下面的 normal_mag 为了避免除零会把这些点替换成 1，不能当面积元用。
+                area_element = np.where(
+                    np.isnan(normal_mag) | np.isinf(normal_mag) | (normal_mag < 0), 0, normal_mag
+                )
                 normal_mag = np.where(np.isnan(normal_mag) | np.isinf(normal_mag) | (normal_mag < 1e-10), 1, normal_mag)
                 flux_density = np.where(np.isnan(flux_density) | np.isinf(flux_density), 0, flux_density)
 
@@ -1825,6 +1844,7 @@ class VectorFieldService:
                         'R': R_vals.tolist()
                     },
                     'flux_density': flux_density.tolist(),
+                    'dS': area_element.tolist(),
                     'orientation': orientation,
                     'field': {'P': p_str, 'Q': q_str, 'R': r_str}
                 }

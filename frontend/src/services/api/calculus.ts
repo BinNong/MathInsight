@@ -76,10 +76,24 @@ export interface SecantStep {
   description: string
 }
 
+export interface SequenceLimitRequest {
+  sequence: string
+  epsilon: number
+  max_terms?: number
+  /** 手填极限值 A；缺省或 null 时用后端算出来的极限 */
+  limit?: number | null
+}
+
 export const calculusApi = {
   // ε-δ 极限可视化
   async epsilonDelta(data: EpsilonDeltaRequest) {
     const response = await client.post(`${API_BASE}/limit/epsilon-delta`, data)
+    return response.data
+  },
+
+  // 数列极限（ε-N）可视化
+  async sequenceLimit(data: SequenceLimitRequest) {
+    const response = await client.post(`${API_BASE}/limit/sequence`, data)
     return response.data
   },
 

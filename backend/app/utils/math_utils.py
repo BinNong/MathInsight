@@ -21,6 +21,8 @@ SEARCH_RESOLUTION = 20000
 SEARCH_POINTS = 10000
 MAX_SEARCH_RADIUS = 10
 DEFAULT_DELTA = 0.1
+# 数列极限：判定「n ≥ N 后全部落在 ε 带内」时扫描的项数
+SEQUENCE_SCAN_TERMS = 2000
 MAX_EXPRESSION_LENGTH = 500
 # 复杂度预算：拦截常量折叠型 CPU/内存炸弹。
 # sympy 的常量折叠发生在解析期，9**9**9 会在 parse_expr(evaluate=True) 内部
@@ -153,7 +155,7 @@ def _check_complexity_budget(expr: sp.Basic) -> None:
                 raise ValueError("幂运算结果过大，已超出允许的计算范围")
 
 
-def _safe_parse(expr: str) -> sp.Basic:
+def _safe_parse(expr: str, extra_symbols: Tuple[str, ...] = ()) -> sp.Basic:
     """
     安全地解析数学表达式，防止代码注入攻击
 
@@ -190,6 +192,9 @@ def _safe_parse(expr: str) -> sp.Basic:
         'z': sp.Symbol('z'),
         't': sp.Symbol('t'),
     }
+    # 少数场景需要额外变量（如数列的 n）；默认不放开，既有接口的输入面不变
+    for name in extra_symbols:
+        local_dict[name] = sp.Symbol(name)
 
     # 第一步：在未求值的树上做复杂度预算（预算超限的 ValueError 直接向上抛，带明确原因）
     try:
@@ -229,11 +234,11 @@ def _safe_parse(expr: str) -> sp.Basic:
         raise ValueError("计算结果过大，已超出允许的计算范围")
 
     # 解析后对表达式树做白名单检查
-    _validate_expression_tree(parsed)
+    _validate_expression_tree(parsed, extra_symbols)
     return parsed
 
 
-def _validate_expression_tree(expr: sp.Basic) -> None:
+def _validate_expression_tree(expr: sp.Basic, extra_symbols: Tuple[str, ...] = ()) -> None:
     """
     检查表达式树中使用的函数与常量是否在白名单内。
 
@@ -255,7 +260,7 @@ def _validate_expression_tree(expr: sp.Basic) -> None:
             raise ValueError("表达式包含不允许的函数")
 
     # 检查符号是否仅包含允许的变量名
-    allowed_symbols = {'x', 'y', 'z', 't', 'pi', 'E'}
+    allowed_symbols = {'x', 'y', 'z', 't', 'pi', 'E', *extra_symbols}
     for sym in expr.free_symbols:
         if isinstance(sym, sp.Symbol) and sym.name not in allowed_symbols:
             raise ValueError("表达式包含不允许的变量")
@@ -335,14 +340,43 @@ def get_tangent_line(expr: str, x0: float) -> Tuple[float, float]:
         func = _safe_parse(expr)
         f_x0 = float(func.subs(x, x0))
         derivative = sp.diff(func, x)
-        f_prime_x0 = float(derivative.subs(x, x0))
+        if derivative.has(sp.Derivative):
+            # sympy 没能求出导数（abs(x)、sign(x) 这类带绝对值的表达式）。
+            # 对未求值的 Derivative 做 subs 会无限递归，所以改用数值差商：
+            # 左右差商一致才算可导，否则返回 nan，由上层判定为不可导。
+            slope = _numeric_derivative(func, x, x0)
+        else:
+            slope = float(derivative.subs(x, x0))
         # 切线方程: y = f'(x0) * (x - x0) + f(x0)
         # 化为 y = mx + b 形式: m = f'(x0), b = f(x0) - f'(x0)*x0
-        slope = f_prime_x0
         intercept = f_x0 - slope * x0
         return (slope, intercept)
     except Exception as e:
         raise ValueError(f"无法计算切线: {expr} at x={x0}, 错误: {str(e)}")
+
+
+def _numeric_derivative(func: sp.Basic, x: sp.Symbol, x0: float, h: float = 1e-6) -> float:
+    """
+    数值导数：左右差商一致才认为可导。
+
+    用于 sympy 给不出符号导数的情形。返回 nan 表示该点不可导
+    （左右差商不等）或函数在该点附近无定义。
+    """
+    try:
+        f = sp.lambdify(x, func, 'numpy')
+        f_x0 = float(f(x0))
+        right = (float(f(x0 + h)) - f_x0) / h
+        left = (f_x0 - float(f(x0 - h))) / h
+    except Exception:
+        return float('nan')
+
+    if not (np.isfinite(right) and np.isfinite(left)):
+        return float('nan')
+
+    scale = max(1.0, abs(right), abs(left))
+    if abs(right - left) > 1e-4 * scale:
+        return float('nan')
+    return (right + left) / 2
 
 
 def compute_delta_for_epsilon(expr: str, x0: float, L: float, epsilon: float,
@@ -587,7 +621,11 @@ def generate_approach_points(expr: str, x0: float, L: float,
         func = _safe_parse(expr)
         f_numeric = sp.lambdify(x, func, 'numpy')
 
-        distances = np.linspace(max_distance, 1e-6, num_points)
+        # 几何级数间距：点越靠近 x0 越密。等间距采样时，最后一步会从 max_distance/num_points
+        # 直接跳到 x0 附近，动画表现为「突然消失」；几何间距让距离按固定比例收缩，
+        # 播放时自然呈现「越来越慢地贴近」。
+        start_distance = max(float(max_distance), 1e-4)
+        distances = np.geomspace(start_distance, 1e-6, num_points)
         points = []
 
         def _eval_at(xv: float) -> float:
@@ -618,6 +656,125 @@ def generate_approach_points(expr: str, x0: float, L: float,
     except Exception as e:
         logger.warning(f"generate_approach_points failed for {expr}: {e}")
         return []
+
+
+def analyze_sequence_limit(expr: str, epsilon: float, max_terms: int = 60,
+                          scan_terms: int = SEQUENCE_SCAN_TERMS,
+                          assumed_limit: float | None = None) -> Dict[str, Any]:
+    """
+    数列极限的 ε-N 数据。
+
+    先用 SymPy 求 A = lim(n→∞) a_n，再扫描前 scan_terms 项，找出最后一个满足
+    |a_n − A| ≥ ε 的下标，N 取它的下一项。扫描范围内一直有项跑出 ε 带时判定
+    「找不到 N」：震荡数列确实如此；收敛很慢的数列也会落进这一类，此时
+    has_limit 为 True 而 exists 为 False，界面可以如实说明原因。
+
+    Args:
+        expr: 数列通项表达式，变量为 n
+        epsilon: 允许的误差
+        max_terms: 返回给前端画图的项数
+        scan_terms: 判定 N 时的扫描项数
+        assumed_limit: 用户手填的极限值；给定时用它代替算出来的极限，
+            用来演示「以为极限是某个值」的情形（发散数列也能这样试）
+
+    Returns:
+        {
+            'terms': [{'n': int, 'value': float | None}],
+            'limit': float | None,        # 实际用于判定的 A
+            'computed_limit': float | None,  # SymPy 算出的极限；不存在或为无穷时为 None
+            'assumed': bool,              # A 是否来自用户手填
+            'epsilon': float,
+            'N': int | None,              # 满足条件的最小 N
+            'exists': bool,               # 是否在扫描范围内确认了 N
+            'has_limit': bool,            # SymPy 是否算出有限极限
+            'last_violation': {'n': int, 'value': float} | None,
+            'scan_terms': int,
+        }
+    """
+    n = sp.Symbol('n')
+    func = _safe_parse(expr, extra_symbols=('n',))
+
+    computed_limit = None
+    try:
+        # limit_seq 专为数列设计：sp.limit 算不出 (-1)**n/n 这类震荡收敛的极限
+        try:
+            raw_limit = sp.limit_seq(func, n)
+        except Exception:
+            raw_limit = sp.limit(func, n, sp.oo)
+        if raw_limit is not None and not raw_limit.has(sp.oo, -sp.oo, sp.zoo, sp.nan):
+            candidate = float(raw_limit)
+            if np.isfinite(candidate):
+                computed_limit = candidate
+    except Exception:
+        computed_limit = None
+
+    assumed = assumed_limit is not None
+    limit_value = float(assumed_limit) if assumed else computed_limit
+
+    f = sp.lambdify(n, func, 'numpy')
+    indices = np.arange(1, scan_terms + 1)
+
+    def _term(index: int) -> float:
+        try:
+            value = float(f(index))
+        except Exception:
+            try:
+                value = float(func.subs(n, index))
+            except Exception:
+                return float('nan')
+        return value if np.isfinite(value) else float('nan')
+
+    try:
+        values = np.asarray(f(indices), dtype=float)
+        if values.ndim == 0:
+            values = np.full(indices.shape, float(values))
+        elif values.shape != indices.shape:
+            values = np.array([_term(int(i)) for i in indices], dtype=float)
+    except Exception:
+        values = np.array([_term(int(i)) for i in indices], dtype=float)
+
+    last_violation_index = None
+    if limit_value is not None:
+        deviations = np.abs(values - limit_value)
+        violating = np.isfinite(values) & (deviations >= epsilon)
+        if violating.any():
+            last_violation_index = int(np.max(np.nonzero(violating)[0]))
+
+    if limit_value is None:
+        N, exists = None, False
+    elif last_violation_index is None:
+        N, exists = 1, True
+    else:
+        candidate = last_violation_index + 2
+        N, exists = (candidate, True) if candidate <= scan_terms else (None, False)
+
+    last_violation = None
+    if last_violation_index is not None:
+        last_violation = {
+            'n': last_violation_index + 1,
+            'value': float(values[last_violation_index]),
+        }
+
+    terms = [
+        {
+            'n': i + 1,
+            'value': float(values[i]) if np.isfinite(values[i]) else None,
+        }
+        for i in range(min(max_terms, scan_terms))
+    ]
+
+    return {
+        'terms': terms,
+        'limit': limit_value,
+        'computed_limit': computed_limit,
+        'assumed': assumed,
+        'epsilon': epsilon,
+        'N': N,
+        'exists': exists,
+        'has_limit': computed_limit is not None,
+        'last_violation': last_violation,
+        'scan_terms': scan_terms,
+    }
 
 
 def generate_function_points(expr: str, domain_range: List[float],

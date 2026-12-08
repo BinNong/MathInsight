@@ -1,10 +1,11 @@
-import { ReactNode, useCallback, useEffect, useState } from 'react'
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import FloatingPanel from './FloatingPanel'
 import GuideTaskCard, { GuideDefinitionSection, GuideReadouts } from './GuideTaskCard'
 import ControlTips from './ControlTips'
 import { getModuleByPath } from '../data/subjects'
 import { getModuleGuide } from '../data/moduleGuides'
+import { copyShareUrl, useShareUrlAvailable } from '../lib/shareState'
 
 interface VisualizationWorkspaceProps {
   controls: ReactNode
@@ -55,6 +56,24 @@ export default function VisualizationWorkspace({
 
   const [isFloating, setIsFloating] = useState(defaultFloating)
   const [layout, setLayout] = useState<LayoutPrefs>(readLayout)
+  // 页面接了 useShareState 才有可分享状态；没接的页面不给按钮，避免复制出空链接
+  const shareAvailable = useShareUrlAvailable()
+  const [copyState, setCopyState] = useState<'idle' | 'ok' | 'fail'>('idle')
+  const copyTimer = useRef<number | null>(null)
+
+  const handleCopyLink = useCallback(async () => {
+    const copied = await copyShareUrl()
+    setCopyState(copied ? 'ok' : 'fail')
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+    copyTimer.current = window.setTimeout(() => setCopyState('idle'), 2000)
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current)
+    },
+    []
+  )
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -131,6 +150,20 @@ export default function VisualizationWorkspace({
               >
                 {isFloating ? '⛶ 嵌入' : '⛶ 弹出'}
               </button>
+              {shareAvailable && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={handleCopyLink}
+                  title="把当前参数状态编码进链接，复制后别人打开即可复现这张图"
+                >
+                  {copyState === 'ok'
+                    ? '✓ 链接已复制'
+                    : copyState === 'fail'
+                      ? '复制失败，请手动复制地址栏'
+                      : '🔗 复制链接'}
+                </button>
+              )}
             </div>
           </div>
 
