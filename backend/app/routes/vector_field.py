@@ -151,8 +151,10 @@ def greens_theorem():
         result = VectorFieldService.verify_greens_theorem(
             p_str, q_str, region_type, region_params
         )
+        if not result.get('success'):
+            return error_response(result.get('error') or '格林公式验证失败', 400)
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -295,8 +297,10 @@ def check_conservative():
 
     try:
         result = VectorFieldService.is_conservative(p_str, q_str)
+        if not result.get('success'):
+            return error_response(result.get('error') or '保守场判定失败', 400)
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -331,8 +335,10 @@ def find_potential():
 
     try:
         result = VectorFieldService.find_potential(p_str, q_str)
+        if not result.get('success'):
+            return error_response(result.get('error') or '势函数计算失败', 400)
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -383,8 +389,10 @@ def potential_contour():
         result = VectorFieldService.compute_potential_contour(
             p_str, q_str, x_range, y_range, resolution
         )
+        if not result.get('success'):
+            return error_response(result.get('error') or '势函数等值线计算失败', 400)
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -434,8 +442,10 @@ def path_independence():
         result = VectorFieldService.verify_path_independence(
             p_str, q_str, start_point, end_point, num_points
         )
+        if not result.get('success'):
+            return error_response(result.get('error') or '路径无关性验证失败', 400)
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 

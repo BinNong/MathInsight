@@ -1,4 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { PlotlyHTMLElement, PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import { calculusApi, EpsilonDeltaRequest } from '../services/api'
 import { debounce } from '../utils/timing'
@@ -16,6 +18,58 @@ import CollapsibleSection from '../components/CollapsibleSection'
 import { AZURITE, CINNABAR, GAMBOGE, INK, INK_2, INK_3, MALACHITE, PURPLE } from '../lib/plotTheme'
 import { fmt, labelStyle } from '../lib/plotAnnotations'
 import { useShareState } from '../lib/shareState'
+
+/**
+ * 一条曲线的描述。只写本页真正用到的字段，避免 any。
+ */
+interface Trace {
+  x?: Array<number | null>
+  y?: Array<number | null>
+  type?: 'scatter'
+  mode?: 'lines' | 'markers'
+  name?: string
+  line?: { color?: string; width?: number; dash?: string; opacity?: number }
+  marker?: {
+    color?: string
+    size?: number
+    symbol?: string
+    opacity?: number | number[]
+    line?: { color?: string; width?: number }
+  }
+  fill?: 'toself'
+  fillcolor?: string
+  opacity?: number
+  hoverinfo?: string
+  showlegend?: boolean
+}
+
+/** 图上标注与形状：plotly 的字段很宽，这里用宽松的键值对描述 */
+type Annotation = Record<string, unknown>
+type Shape = Record<string, unknown>
+
+/** 坐标轴配置：标题、零线、尖刺与视口范围 */
+interface AxisSpec {
+  title: string
+  zeroline: boolean
+  showspikes: boolean
+  autorange: boolean
+  range?: [number, number]
+}
+
+/** 本页的图表布局：字段名与 plotly 的 layout 对齐 */
+interface PlotLayout {
+  uirevision: string
+  xaxis: AxisSpec
+  yaxis: AxisSpec
+  showlegend: boolean
+  hovermode: string
+  dragmode: string
+  editable: boolean
+  autosize: boolean
+  annotations: Annotation[]
+  shapes: Shape[]
+  margin: { t: number; r: number; b: number; l: number }
+}
 
 interface ApproachPoint {
   x: number
@@ -197,6 +251,17 @@ const STEPS: GuessStep[] = [
   },
 ]
 
+/**
+ * 从 plotly 的 relayout 事件里取一个数值字段。
+ *
+ * 事件的类型只声明了坐标轴字段，ε / δ 带的边界（shapes）要按 key 另取，
+ * 这里统一转成 number，取不到就返回 undefined。
+ */
+function relayoutNumber(event: PlotRelayoutEvent, key: string): number | undefined {
+  const value = (event as unknown as Record<string, unknown>)[key]
+  return value === undefined ? undefined : (value as number)
+}
+
 /** 卡片副标题：把当前极限写成一句话；极限不存在时不写等号 */
 function limitSentence(func: string, x0: number, L: number, exists: boolean): string {
   return (
@@ -244,7 +309,7 @@ export default function EpsilonDeltaLimit() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [currentRange, setCurrentRange] = useState<[number, number]>([-1, 5])
-  const plotRef = useRef<any>(null)
+  const plotRef = useRef<PlotlyHTMLElement | null>(null)
   const [isUpdating, setIsUpdating] = useState(false)
   const [isComputingLimit, setIsComputingLimit] = useState(false)
   const isManualLRef = useRef(false)
@@ -311,7 +376,7 @@ export default function EpsilonDeltaLimit() {
         } else {
           if (isManual) setError(response.error || '函数表达式无效，请检查语法')
         }
-      } catch (err: any) {
+      } catch {
         if (isManual) setError('无法解析函数表达式，请检查输入')
       } finally {
         setLoading(false)
@@ -433,10 +498,10 @@ export default function EpsilonDeltaLimit() {
   }
 
   const handleRelayout = useCallback(
-    debounce((event: any) => {
+    debounce((event: PlotRelayoutEvent) => {
       // 图元拖拽：ε 带上/下边界（shape 0）与 δ 带左/右边界（shape 1）
-      const epsY0 = event['shapes[0].y0']
-      const epsY1 = event['shapes[0].y1']
+      const epsY0 = relayoutNumber(event, 'shapes[0].y0')
+      const epsY1 = relayoutNumber(event, 'shapes[0].y1')
       if (epsY0 !== undefined || epsY1 !== undefined) {
         // 取偏离 L 较远的一侧作为新 ε，保持 ε 带关于 L 对称
         const y0 = epsY0 ?? (data ? data.epsilon_band.y_lower : request.L - request.epsilon)
@@ -450,16 +515,12 @@ export default function EpsilonDeltaLimit() {
         return
       }
 
-      const dX0 = event['shapes[1].x0']
-      const dX1 = event['shapes[1].x1']
+      const dX0 = relayoutNumber(event, 'shapes[1].x0')
+      const dX1 = relayoutNumber(event, 'shapes[1].x1')
       if (dX0 !== undefined || dX1 !== undefined) {
         const xLeft = dX0 ?? (data ? data.delta_band.x_left : request.x0 - 0.5)
         const xRight = dX1 ?? (data ? data.delta_band.x_right : request.x0 + 0.5)
-        const delta = Math.max(
-          0.001,
-          Math.abs(xLeft - request.x0),
-          Math.abs(xRight - request.x0)
-        )
+        const delta = Math.max(0.001, Math.abs(xLeft - request.x0), Math.abs(xRight - request.x0))
         if (Math.abs(delta - (manualDelta ?? data?.delta_values.delta ?? 0)) > 1e-4) {
           setManualDelta(Number(delta.toFixed(4)))
           verifyManualDelta(delta)
@@ -474,7 +535,7 @@ export default function EpsilonDeltaLimit() {
     [handleRelayoutCore, data, request, manualDelta, verifyManualDelta]
   )
 
-  const handleInputChange = (field: keyof EpsilonDeltaRequest, value: any) => {
+  const handleInputChange = (field: keyof EpsilonDeltaRequest, value: string | number) => {
     if (field === 'L') {
       isManualLRef.current = true
     }
@@ -627,7 +688,7 @@ export default function EpsilonDeltaLimit() {
   const trailOpacity = (trail: ApproachPoint[]) =>
     trail.map((_, i) => 0.18 + 0.62 * (i / Math.max(1, trail.length - 1)))
 
-  const plotData: any[] = data
+  const plotData: Trace[] = data
     ? [
         // 目标框：δ 带与 ε 带的交集，曲线必须待在里面
         {
@@ -687,7 +748,7 @@ export default function EpsilonDeltaLimit() {
           showlegend: false,
         },
         // 左右极限标记
-        ...sideLimitMarks.map((mark) => ({
+        ...sideLimitMarks.map((mark): Trace => ({
           x: [mark.x0, mark.x1],
           y: [mark.y, mark.y],
           type: 'scatter',
@@ -725,7 +786,7 @@ export default function EpsilonDeltaLimit() {
           { point: rightCurrent, color: AZURITE },
         ]
           .filter((item) => item.point !== null)
-          .map((item) => ({
+          .map((item): Trace => ({
             x: [item.point!.x, item.point!.x, data.limit_point.x0],
             y: [item.point!.y, limitL, limitL],
             type: 'scatter',
@@ -737,7 +798,7 @@ export default function EpsilonDeltaLimit() {
           })),
         // 当前趋近点：左侧
         ...(leftCurrent
-          ? [
+          ? ([
               {
                 x: [leftCurrent.x],
                 y: [leftCurrent.y],
@@ -753,11 +814,11 @@ export default function EpsilonDeltaLimit() {
                 hoverinfo: 'name+x+y',
                 showlegend: false,
               },
-            ]
+            ] satisfies Trace[])
           : []),
         // 当前趋近点：右侧
         ...(rightCurrent
-          ? [
+          ? ([
               {
                 x: [rightCurrent.x],
                 y: [rightCurrent.y],
@@ -773,7 +834,7 @@ export default function EpsilonDeltaLimit() {
                 hoverinfo: 'name+x+y',
                 showlegend: false,
               },
-            ]
+            ] satisfies Trace[])
           : []),
         // 极限点
         {
@@ -795,7 +856,7 @@ export default function EpsilonDeltaLimit() {
         },
         // 手动 δ 的反例点（学生选的 δ 不满足 ε 时标出）
         ...(manualDelta && deltaCheck && deltaCheck.violations.length > 0
-          ? [
+          ? ([
               {
                 x: deltaCheck.violations.map((v) => v.x),
                 y: deltaCheck.violations.map((v) => v.y),
@@ -811,12 +872,12 @@ export default function EpsilonDeltaLimit() {
                 showlegend: false,
                 hoverinfo: 'name+x+y',
               },
-            ]
+            ] satisfies Trace[])
           : []),
       ]
     : []
 
-  const annotations: any[] = data
+  const annotations: Annotation[] = data
     ? [
         {
           ...labelStyle(GAMBOGE),
@@ -885,7 +946,7 @@ export default function EpsilonDeltaLimit() {
       ]
     : []
 
-  const layout: any = data
+  const layout: Partial<PlotLayout> = data
     ? {
         // uirevision：拖动 ε / δ 带或重新取数时保留用户的缩放与平移，
         // 换函数 / 极限点 / 极限值时才重新自动定标
@@ -968,7 +1029,8 @@ export default function EpsilonDeltaLimit() {
         0 &lt; |x - x₀| &lt; δ {'\u21d2'} |f(x) - L| &lt; ε
       </div>
       <p className="limit-definition-hint">
-        几何意义：只要 x 足够靠近 x₀（在绿色 δ 带内），f(x) 就会落在黄色 ε 带内。两条带子交出的方框里，曲线不能有任何一点跑出去。
+        几何意义：只要 x 足够靠近 x₀（在绿色 δ 带内），f(x) 就会落在黄色 ε
+        带内。两条带子交出的方框里，曲线不能有任何一点跑出去。
       </p>
     </div>
   )
@@ -985,9 +1047,7 @@ export default function EpsilonDeltaLimit() {
       <div className="viz-readout" aria-label="当前趋近点的实时读数">
         <div className="viz-readout-head">
           <span className="viz-readout-title">当前点</span>
-          <span className="viz-readout-formula">
-            0 &lt; |x − x₀| &lt; δ ⇒ |f(x) − L| &lt; ε
-          </span>
+          <span className="viz-readout-formula">0 &lt; |x − x₀| &lt; δ ⇒ |f(x) − L| &lt; ε</span>
         </div>
         {rows.map((row) => {
           if (!row.point) return null
@@ -1208,7 +1268,9 @@ export default function EpsilonDeltaLimit() {
                       </>
                     ) : (
                       <span
-                        className={'limit-status-badge ' + (systemDeltaValid ? 'success' : 'warning')}
+                        className={
+                          'limit-status-badge ' + (systemDeltaValid ? 'success' : 'warning')
+                        }
                       >
                         {systemDeltaValid
                           ? '系统 δ = ' + fmt(data.delta_values.delta) + ' · 区间内全部满足'
@@ -1223,11 +1285,14 @@ export default function EpsilonDeltaLimit() {
                   <div className="visualization-plot-wrapper">
                     <Plot
                       ref={plotRef}
-                      data={plotData}
-                      layout={layout}
+                      data={plotData as unknown as PlotParams['data']}
+                      layout={layout as unknown as PlotParams['layout']}
                       config={{ responsive: true, scrollZoom: true }}
-                      onRelayout={(event: any) => {
-                        const next = readViewRange(event, viewRange)
+                      onRelayout={(event: PlotRelayoutEvent) => {
+                        const next = readViewRange(
+                          event as unknown as Record<string, unknown>,
+                          viewRange
+                        )
                         if (next === 'reset') setViewRange(null)
                         else if (next) setViewRange(next)
                         handleRelayout(event)

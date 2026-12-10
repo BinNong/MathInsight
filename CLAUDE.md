@@ -38,6 +38,11 @@ cd frontend && npx playwright test
 
 # Run mobile-only e2e tests
 cd frontend && npx playwright test --project=chromium-mobile
+
+# CI（.github/workflows/ci.yml）在 push 到 main 与 PR 时自动跑两条流水线：
+#   后端 pytest；前端 tsc --noEmit → npm run lint → npm run format:check → npm run build
+# 本地想复现前端这条：
+cd frontend && npx tsc --noEmit && npm run lint && npm run format:check && npm run build
 ```
 
 ## Architecture
@@ -76,6 +81,9 @@ frontend/src/
 │       ├── solver.ts
 │       └── knowledgeGraph.ts
 ├── components/        # Reusable UI components
+│   ├── SpecimenFigure.tsx     # 模块卡上的数学标本注册表（按 module.id 取）
+│   ├── specimenKit.tsx        # 标本绘制工具：坐标系换算、采样折线、箭头、Specimen 接口
+│   └── specimens/             # 分学科的标本定义（预备知识 / 微积分 / 线代 / 概率）
 ├── data/              # Shared subject and learning-module registry
 ├── hooks/             # Custom React hooks (including local learning progress)
 ├── utils/             # Utility functions
@@ -134,6 +142,9 @@ backend/app/
 | M12 | Knowledge Graph / Learning Map | Knowledge Graph | ✅ Done |
 | M13 | Searchable Learning Hub, Favorites & Recent Progress | Learning Hub | ✅ Done |
 | M14 | 3D Math Islands & 2D Training/Dungeon World | Interactive Worlds | ✅ Done |
+| M15 | Foundations Subject (functions, trigonometry, exp/log, sequences) | Foundations | ✅ Done |
+| M16 | 600-question bank across 29 topics + shareable experiment state | Learning Hub | ✅ Done |
+| M17 | Animated mathematical specimens on every module card | Learning Hub | ✅ Done |
 
 ## API Endpoints
 
@@ -211,6 +222,9 @@ backend/app/
 - Math utilities in `app/utils/math_utils.py` provide safe expression parsing with whitelist validation
 - `app/utils/response.py` provides unified success/error response helpers
 - `app/config.py` centralizes environment variable loading
+- 实验页用 `lib/shareState.ts` 的 `useShareState` 把参数编码进 URL，工具栏的「复制链接」据此生成可复现的链接；等于默认值的键不写进链接
+- 模块卡上的标本按 `module.id` 从 `components/SpecimenFigure.tsx` 的注册表取；新增模块时若该 id 没有标本，卡片图框会留空
+- 题库单一数据源：`backend/app/resources/question_bank.json` → `scripts/sync_question_bank.py` → `frontend/src/world2d/data/questionBank.generated.ts`（生成文件已列入 `.prettierignore`）
 
 ## Design Guidelines
 

@@ -5,12 +5,12 @@
  * 引用 lib/* 下的子模块，这里补上声明。
  */
 declare module 'plotly.js/lib/core' {
-    const Plotly: typeof import('plotly.js')
-    export default Plotly
+  const Plotly: typeof import('plotly.js')
+  export default Plotly
 }
 
 declare module 'plotly.js/lib/*' {
-    import type { PlotlyModule } from 'plotly.js'
-    const traceModule: PlotlyModule
-    export default traceModule
+  import type { PlotlyModule } from 'plotly.js'
+  const traceModule: PlotlyModule
+  export default traceModule
 }

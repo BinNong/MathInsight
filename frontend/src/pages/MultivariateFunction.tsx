@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import {
   multivariateApi,
@@ -33,6 +35,52 @@ import {
   useShareState,
   useShareUrlAvailable,
 } from '../lib/shareState'
+
+/**
+ * 一条 plotly trace 的描述。只写本页真正用到的字段，避免 any。
+ * 三维图上 x / y / z 是网格（二维数组），二维图上是一维数列。
+ */
+type Coord = number[] | number[][] | Array<number | null> | Array<Array<number | null>>
+
+interface Trace {
+  x?: Coord
+  y?: Coord
+  z?: Coord
+  type?: 'surface' | 'scatter3d' | 'contour' | 'scatter'
+  mode?: 'lines' | 'markers' | 'lines+markers'
+  name?: string
+  line?: { color?: string; width?: number; dash?: string; opacity?: number }
+  marker?: {
+    color?: string
+    size?: number
+    symbol?: string
+    opacity?: number
+    line?: { color?: string; width?: number }
+  }
+  colorscale?: [number, string][]
+  colorbar?: {
+    title?: { text?: string; font?: { family?: string; size?: number; color?: string } }
+    len?: number
+    thickness?: number
+    outlinewidth?: number
+    tickfont?: { family?: string; size?: number; color?: string }
+  }
+  ncontours?: number
+  contours?: {
+    showlabels?: boolean
+    labelfont?: { family?: string; size?: number; color?: string }
+  }
+  fill?: 'toself'
+  fillcolor?: string
+  opacity?: number
+  hoverinfo?: string
+  hovertemplate?: string
+  showscale?: boolean
+  showlegend?: boolean
+}
+
+/** 图上标注：plotly 的字段很宽，这里用宽松的键值对描述 */
+type Annotation = Record<string, unknown>
 
 interface MultivariateState {
   function: string
@@ -721,10 +769,10 @@ export default function MultivariateFunction() {
   }, [displayPoints, state.xRange, state.yRange])
 
   // 构建 3D 曲面图数据
-  const build3DData = (): any[] => {
+  const build3DData = (): Trace[] => {
     if (!data || !data.surface) return []
 
-    const plots: any[] = []
+    const plots: Trace[] = []
 
     // 3D 曲面
     plots.push({
@@ -908,10 +956,10 @@ export default function MultivariateFunction() {
   }
 
   // 构建等高线图数据
-  const buildContourData = (): any[] => {
+  const buildContourData = (): Trace[] => {
     if (!data || !data.contour) return []
 
-    const plots: any[] = []
+    const plots: Trace[] = []
 
     // 等高线：墨色细线 + 直接标出每条线的 z 值
     plots.push({
@@ -1133,9 +1181,9 @@ export default function MultivariateFunction() {
   }
 
   // 2D 图上的标注：把关键量的具体数值写清楚
-  const buildContourAnnotations = (): any[] => {
+  const buildContourAnnotations = (): Annotation[] => {
     if (!data) return []
-    const annotations: any[] = []
+    const annotations: Annotation[] = []
     if (displayPoints.length < 2) return annotations
 
     const first = displayPoints[0]
@@ -1326,7 +1374,9 @@ export default function MultivariateFunction() {
       <div className="viz-readout" aria-label="梯度下降实时读数">
         <div className="viz-readout-head">
           <span className="viz-readout-title">
-            {currentPoint ? `梯度下降 · 第 ${currentIndex} / ${displayPoints.length - 1} 步` : '观察点读数'}
+            {currentPoint
+              ? `梯度下降 · 第 ${currentIndex} / ${displayPoints.length - 1} 步`
+              : '观察点读数'}
           </span>
           <span className="viz-readout-formula">
             {'x_{k+1} = x_k − η ∇f(x_k)，η = ' + learningRate}
@@ -1669,7 +1719,11 @@ export default function MultivariateFunction() {
                 >
                   {isPlaying ? '暂停' : '播放下降动画'}
                 </button>
-                <button className="btn btn-secondary btn-sm" onClick={resetAnimation} disabled={displayPoints.length === 0}>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={resetAnimation}
+                  disabled={displayPoints.length === 0}
+                >
                   重置
                 </button>
                 <div className="limit-speed-control">
@@ -1734,19 +1788,22 @@ export default function MultivariateFunction() {
               >
                 <div className="visualization-plot-wrapper">
                   <Plot
-                    data={build3DData()}
-                    layout={layout3D as any}
+                    data={build3DData() as unknown as PlotParams['data']}
+                    layout={layout3D as unknown as PlotParams['layout']}
                     config={{ responsive: true, scrollZoom: true, displayModeBar: true }}
                     style={{ width: '100%', height: '100%' }}
                   />
                 </div>
                 <div className="visualization-plot-wrapper">
                   <Plot
-                    data={buildContourData()}
-                    layout={layout2D as any}
+                    data={buildContourData() as unknown as PlotParams['data']}
+                    layout={layout2D as unknown as PlotParams['layout']}
                     config={{ responsive: true, scrollZoom: true, displayModeBar: true }}
-                    onRelayout={(event: any) => {
-                      const next = readViewRange(event, viewRange)
+                    onRelayout={(event: PlotRelayoutEvent) => {
+                      const next = readViewRange(
+                        event as unknown as Record<string, unknown>,
+                        viewRange
+                      )
                       if (next === 'reset') setViewRange(null)
                       else if (next) setViewRange(next)
                     }}

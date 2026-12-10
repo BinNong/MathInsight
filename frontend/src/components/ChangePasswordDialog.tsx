@@ -41,7 +41,13 @@ export default function ChangePasswordDialog({ onClose }: Props) {
   }
 
   return (
-    <div className="pwd-overlay" role="presentation" onMouseDown={() => { if (!busy) onClose() }}>
+    <div
+      className="pwd-overlay"
+      role="presentation"
+      onMouseDown={() => {
+        if (!busy) onClose()
+      }}
+    >
       <div
         className="pwd-dialog"
         role="dialog"
@@ -52,13 +58,21 @@ export default function ChangePasswordDialog({ onClose }: Props) {
         <h2 className="pwd-title">修改密码</h2>
         {done ? (
           <>
-            <p className="pwd-done" role="status">密码已更新，下次登录请使用新密码。</p>
+            <p className="pwd-done" role="status">
+              密码已更新，下次登录请使用新密码。
+            </p>
             <p className="pwd-hint">当前登录仍然有效，无需重新登录。</p>
-            <button type="button" className="pwd-submit" onClick={onClose}>完成</button>
+            <button type="button" className="pwd-submit" onClick={onClose}>
+              完成
+            </button>
           </>
         ) : (
           <form onSubmit={handleSubmit}>
-            {error && <p className="pwd-error" role="alert">{error}</p>}
+            {error && (
+              <p className="pwd-error" role="alert">
+                {error}
+              </p>
+            )}
             <label className="pwd-field">
               <span>当前密码</span>
               <input
@@ -92,7 +106,9 @@ export default function ChangePasswordDialog({ onClose }: Props) {
               />
             </label>
             <div className="pwd-actions">
-              <button type="button" className="pwd-cancel" onClick={onClose} disabled={busy}>取消</button>
+              <button type="button" className="pwd-cancel" onClick={onClose} disabled={busy}>
+                取消
+              </button>
               <button type="submit" className="pwd-submit" disabled={busy}>
                 {busy ? '提交中…' : '确认修改'}
               </button>

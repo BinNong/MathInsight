@@ -3,3 +3,7 @@ dist
 dist-ssr
 package-lock.json
 *.local
+
+# 由 scripts/sync_question_bank.py 生成，请勿手改或格式化：
+# 每次同步都会重新生成，格式化后反而会被下一次同步打回不合规。
+src/world2d/data/questionBank.generated.ts

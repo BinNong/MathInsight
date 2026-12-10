@@ -55,12 +55,14 @@ export default function AdminPage() {
 
   const loadUsers = useCallback(async () => {
     try {
-      setUsers(await adminApi.users({
-        q: userSearch,
-        page: userPage,
-        page_size: 20,
-        include_inactive: includeInactive,
-      }))
+      setUsers(
+        await adminApi.users({
+          q: userSearch,
+          page: userPage,
+          page_size: 20,
+          include_inactive: includeInactive,
+        })
+      )
     } catch (err) {
       setError(getApiErrorMessage(err, '加载用户列表失败'))
     }
@@ -74,8 +76,12 @@ export default function AdminPage() {
     }
   }, [inviteSearch, invitePage])
 
-  useEffect(() => { void loadSummary() }, [loadSummary])
-  useEffect(() => { void loadUsers() }, [loadUsers])
+  useEffect(() => {
+    void loadSummary()
+  }, [loadSummary])
+  useEffect(() => {
+    void loadUsers()
+  }, [loadUsers])
   useEffect(() => {
     if (tab === 'invites') void loadInvites()
   }, [tab, loadInvites])
@@ -103,7 +109,7 @@ export default function AdminPage() {
     const next = !user.is_admin
     void runAction(
       () => adminApi.updateUser(user.id, { is_admin: next }),
-      `已将 ${user.username} ${next ? '设为管理员' : '改为普通用户'}。`,
+      `已将 ${user.username} ${next ? '设为管理员' : '改为普通用户'}。`
     )
   }
 
@@ -111,7 +117,7 @@ export default function AdminPage() {
     const next = !user.is_active
     void runAction(
       () => adminApi.updateUser(user.id, { is_active: next }),
-      `已${next ? '启用' : '停用'} ${user.username} 的账号。`,
+      `已${next ? '启用' : '停用'} ${user.username} 的账号。`
     )
   }
 
@@ -162,8 +168,16 @@ export default function AdminPage() {
     <div className="admin-page">
       <PageHeader backTo="/" backLabel="返回工作台" title="管理后台" />
 
-      {error && <div className="admin-alert admin-alert-error" role="alert">{error}</div>}
-      {notice && <div className="admin-alert admin-alert-ok" role="status">{notice}</div>}
+      {error && (
+        <div className="admin-alert admin-alert-error" role="alert">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="admin-alert admin-alert-ok" role="status">
+          {notice}
+        </div>
+      )}
 
       <section className="admin-summary" aria-label="后台概览">
         {summaryCards.map((card) => (
@@ -213,7 +227,9 @@ export default function AdminPage() {
               placeholder="搜索用户名或 ID"
               aria-label="搜索用户"
             />
-            <button type="submit" className="admin-button">搜索</button>
+            <button type="submit" className="admin-button">
+              搜索
+            </button>
             <label className="admin-checkbox">
               <input
                 type="checkbox"
@@ -242,7 +258,11 @@ export default function AdminPage() {
               </thead>
               <tbody>
                 {users.items.length === 0 && (
-                  <tr><td colSpan={6} className="admin-empty">没有符合条件的用户</td></tr>
+                  <tr>
+                    <td colSpan={6} className="admin-empty">
+                      没有符合条件的用户
+                    </td>
+                  </tr>
                 )}
                 {users.items.map((user) => {
                   const isSelf = user.id === currentUserId
@@ -259,7 +279,9 @@ export default function AdminPage() {
                         </span>
                       </td>
                       <td>
-                        <span className={`admin-tag ${user.is_active ? 'tag-active' : 'tag-inactive'}`}>
+                        <span
+                          className={`admin-tag ${user.is_active ? 'tag-active' : 'tag-inactive'}`}
+                        >
                           {user.is_active ? '启用' : '停用'}
                         </span>
                       </td>
@@ -354,16 +376,24 @@ export default function AdminPage() {
                 placeholder="例如：给 2026 级新生"
               />
             </label>
-            <button type="submit" className="admin-button" disabled={busy}>生成邀请码</button>
+            <button type="submit" className="admin-button" disabled={busy}>
+              生成邀请码
+            </button>
           </form>
 
           {newCodes.length > 0 && (
             <div className="admin-new-codes" role="status">
               <strong>本次生成的邀请码（请立即复制保存）：</strong>
               <ul>
-                {newCodes.map((code) => <li key={code}>{code}</li>)}
+                {newCodes.map((code) => (
+                  <li key={code}>{code}</li>
+                ))}
               </ul>
-              <button type="button" className="admin-button admin-button-small" onClick={() => setNewCodes([])}>
+              <button
+                type="button"
+                className="admin-button admin-button-small"
+                onClick={() => setNewCodes([])}
+              >
                 收起
               </button>
             </div>
@@ -384,7 +414,9 @@ export default function AdminPage() {
               placeholder="搜索邀请码、备注或使用人"
               aria-label="搜索邀请码"
             />
-            <button type="submit" className="admin-button">搜索</button>
+            <button type="submit" className="admin-button">
+              搜索
+            </button>
             <span className="admin-total">共 {invites.total} 个邀请码</span>
           </form>
 
@@ -402,14 +434,20 @@ export default function AdminPage() {
               </thead>
               <tbody>
                 {invites.items.length === 0 && (
-                  <tr><td colSpan={6} className="admin-empty">没有符合条件的邀请码</td></tr>
+                  <tr>
+                    <td colSpan={6} className="admin-empty">
+                      没有符合条件的邀请码
+                    </td>
+                  </tr>
                 )}
                 {invites.items.map((invite) => (
                   <tr key={invite.code}>
                     <td className="admin-code">{invite.code}</td>
                     <td className="admin-muted">{invite.note || '—'}</td>
                     <td>
-                      <span className={`admin-tag ${invite.is_used ? 'tag-inactive' : 'tag-active'}`}>
+                      <span
+                        className={`admin-tag ${invite.is_used ? 'tag-inactive' : 'tag-active'}`}
+                      >
                         {invite.is_used ? '已使用' : '未使用'}
                       </span>
                     </td>

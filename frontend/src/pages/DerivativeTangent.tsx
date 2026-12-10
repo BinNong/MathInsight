@@ -1,4 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { PlotlyHTMLElement, PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import { calculusApi, DerivativeRequest, SecantRequest } from '../services/api'
 import { debounce } from '../utils/timing'
@@ -162,6 +164,38 @@ interface DerivativeExample {
   /** 打开示例时切换到的模式 */
   mode: 'tangent' | 'secant' | 'linear' | 'higher'
 }
+
+/**
+ * 一条 trace：plotly 的 Data 是庞大的联合类型，页面里的字面量直接标注满足不了，
+ * 这里用本页自己的宽松描述，交给 Plot 组件时统一断言。
+ */
+interface Trace {
+  x?: Array<number | null>
+  y?: Array<number | null>
+  type?: string
+  mode?: string
+  name?: string
+  fill?: string
+  fillcolor?: string
+  line?: { color?: string; width?: number; dash?: string }
+  marker?: {
+    color?: string | string[]
+    size?: number
+    symbol?: string
+    line?: { color?: string; width?: number }
+  }
+  opacity?: number
+  text?: string[]
+  hoverinfo?: string
+  hovertemplate?: string
+  showlegend?: boolean
+}
+
+/** 标注与形状：plotly 的字段很宽，这里用宽松的键值对描述 */
+type Annotation = Record<string, unknown>
+
+/** 布局对象 */
+type Layout = Record<string, unknown>
 
 /** 每一侧采样的差商个数：采样越密，动画里插值出来的斜率越贴近真实差商 */
 const SECANT_SAMPLE_COUNT = 120
@@ -522,7 +556,7 @@ export default function DerivativeTangent() {
   const [visibleHigherCurves, setVisibleHigherCurves] = useState<Set<number>>(new Set([0, 1, 2]))
   // 用户当前的缩放 / 平移视图：重渲染与重新取数都保留它
   const [viewRange, setViewRange] = useState<ViewRange | null>(null)
-  const plotRef = useRef<any>(null)
+  const plotRef = useRef<PlotlyHTMLElement | null>(null)
 
   // 参数变化时同步进 URL（250ms 防抖、replace，不污染历史栈）
   useEffect(() => {
@@ -567,7 +601,7 @@ export default function DerivativeTangent() {
         } else {
           if (isManual) setError(response.error || '函数表达式无效，请检查语法')
         }
-      } catch (err: any) {
+      } catch {
         if (isManual) setError('无法解析函数表达式，请检查输入')
       } finally {
         setLoading(false)
@@ -603,7 +637,7 @@ export default function DerivativeTangent() {
         } else {
           if (isManual) setError(response.error || '函数表达式无效，请检查语法')
         }
-      } catch (err: any) {
+      } catch {
         if (isManual) setError('无法解析函数表达式，请检查输入')
       } finally {
         setLoading(false)
@@ -636,7 +670,7 @@ export default function DerivativeTangent() {
         } else {
           if (isManual) setError(response.error || '函数表达式无效，请检查语法')
         }
-      } catch (err: any) {
+      } catch {
         if (isManual) setError('无法解析函数表达式，请检查输入')
       } finally {
         setLoading(false)
@@ -670,7 +704,7 @@ export default function DerivativeTangent() {
         } else {
           if (isManual) setError(response.error || '函数表达式无效，请检查语法')
         }
-      } catch (err: any) {
+      } catch {
         if (isManual) setError('无法解析函数表达式，请检查输入')
       } finally {
         setLoading(false)
@@ -762,7 +796,7 @@ export default function DerivativeTangent() {
   )
 
   const handleRelayout = useCallback(
-    debounce((event: any, rangeType: 'tangent' | 'secant' | 'linear' | 'higher') => {
+    debounce((event: PlotRelayoutEvent, rangeType: 'tangent' | 'secant' | 'linear' | 'higher') => {
       if (!event['xaxis.range[0]'] || !event['xaxis.range[1]']) return
       const newXRange: [number, number] = [event['xaxis.range[0]'], event['xaxis.range[1]']]
       handleRelayoutCore(newXRange, rangeType)
@@ -770,7 +804,7 @@ export default function DerivativeTangent() {
     [handleRelayoutCore]
   )
 
-  const handleInputChange = (field: keyof DerivativeRequest, value: any) => {
+  const handleInputChange = (field: keyof DerivativeRequest, value: string | number | number[]) => {
     setRequest((prev) => ({ ...prev, [field]: value }))
   }
 
@@ -973,7 +1007,7 @@ export default function DerivativeTangent() {
   }
 
   // 切线模式：绘制函数、切线、法线、切点、斜率三角形、临界点
-  const tangentPlotData: any[] = tangentData
+  const tangentPlotData: Trace[] = tangentData
     ? [
         {
           x: tangentData.function_curve.x,
@@ -1083,7 +1117,7 @@ export default function DerivativeTangent() {
     : []
 
   // 割线模式
-  const secantPlotData: any[] =
+  const secantPlotData: Trace[] =
     secantData && secantModel && secantPoint
       ? [
           {
@@ -1203,7 +1237,7 @@ export default function DerivativeTangent() {
       : []
 
   // 线性近似模式
-  const linearPlotData: any[] = linearData
+  const linearPlotData: Trace[] = linearData
     ? [
         {
           x: linearData.function_curve.x,
@@ -1261,7 +1295,7 @@ export default function DerivativeTangent() {
     : []
 
   // 高阶导数模式
-  const higherPlotData: any[] = higherData
+  const higherPlotData: Trace[] = higherData
     ? higherData.curves
         .filter((curve) => visibleHigherCurves.has(curve.order))
         .map((curve) => ({
@@ -1281,7 +1315,7 @@ export default function DerivativeTangent() {
 
   // ---------- 图上标注 ----------
 
-  const annotations: any[] = []
+  const annotations: Annotation[] = []
 
   if (activeMode === 'secant' && secantData && secantModel && secantPoint) {
     const xView = effectiveView?.x ?? [secantPoint.x - 1, secantPoint.x + 1]
@@ -1468,7 +1502,7 @@ export default function DerivativeTangent() {
 
   // ---------- 布局 ----------
 
-  const baseLayout: any = {
+  const baseLayout: Layout = {
     // uirevision + 受控 range 双保险：数据刷新（割线动画、重新取数）时保留用户的缩放与平移
     uirevision: `derivative-${activeMode}-${request.function}-${request.x0}`,
     xaxis: axisWithView({ title: 'x', zeroline: true, showspikes: false }, effectiveView?.x),
@@ -1518,7 +1552,7 @@ export default function DerivativeTangent() {
     if (!data) return []
     const x0 = data.point.x
     const y0 = data.point.y
-    const plotData: any[] = [
+    const plotData: Trace[] = [
       {
         x: data.function_curve.x,
         y: data.function_curve.y,
@@ -2352,11 +2386,14 @@ export default function DerivativeTangent() {
                     <div className="visualization-plot-wrapper">
                       <Plot
                         ref={plotRef}
-                        data={getCurrentPlotData()}
-                        layout={getCurrentLayout()}
+                        data={getCurrentPlotData() as unknown as PlotParams['data']}
+                        layout={getCurrentLayout() as unknown as PlotParams['layout']}
                         config={{ responsive: true, scrollZoom: true }}
-                        onRelayout={(e: any) => {
-                          const next = readViewRange(e, viewRange)
+                        onRelayout={(e: PlotRelayoutEvent) => {
+                          const next = readViewRange(
+                            e as unknown as Record<string, unknown>,
+                            viewRange
+                          )
                           if (next === 'reset') setViewRange(null)
                           else if (next) setViewRange(next)
                           handleRelayout(e, activeMode)
@@ -2369,8 +2406,8 @@ export default function DerivativeTangent() {
                   {magnifierEnabled && (
                     <div className="derivative-magnifier">
                       <Plot
-                        data={getMagnifierData()}
-                        layout={getMagnifierLayout()}
+                        data={getMagnifierData() as unknown as PlotParams['data']}
+                        layout={getMagnifierLayout() as unknown as PlotParams['layout']}
                         config={{ displayModeBar: false }}
                       />
                     </div>

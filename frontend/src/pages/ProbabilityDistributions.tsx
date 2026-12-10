@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Plot from '../components/Plot'
-import type { Data } from 'plotly.js'
+import type { Annotations, Data, DataTitle, Layout, PlotRelayoutEvent } from 'plotly.js'
 import {
   probabilityApi,
   DistributionSimulateRequest,
@@ -367,9 +367,7 @@ function isNumberValueRecord(value: unknown): value is Record<string, number> {
   const record = value as Record<string, unknown>
   const keys = Object.keys(record)
   if (keys.length === 0) return false
-  return keys.every(
-    (key) => typeof record[key] === 'number' && Number.isFinite(record[key])
-  )
+  return keys.every((key) => typeof record[key] === 'number' && Number.isFinite(record[key]))
 }
 
 /** 某个分布的默认参数表（键的顺序与控件里的一致） */
@@ -404,11 +402,7 @@ function applySharedParams(
 function sameParams(a: Record<string, number>, b: Record<string, number>): boolean {
   const keys = Object.keys(a)
   if (keys.length !== Object.keys(b).length) return false
-  return keys.every(
-    (key) =>
-      Object.prototype.hasOwnProperty.call(b, key) &&
-      a[key] === b[key]
-  )
+  return keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && a[key] === b[key])
 }
 
 /** 样本容量钳制到控件允许的范围 */
@@ -440,9 +434,8 @@ function resolveSharedDistribution(
   const matched =
     named ??
     (hasParams
-      ? PRESETS.find(
-          (item) => item.distribution === shared.d && sameParams(item.params, raw)
-        ) ?? null
+      ? (PRESETS.find((item) => item.distribution === shared.d && sameParams(item.params, raw)) ??
+        null)
       : null)
 
   const wanted = matched ? matched.distribution : shared.d
@@ -914,7 +907,7 @@ export default function ProbabilityDistributions() {
   }, [model])
 
   /** 图上标注：把 μ、σ 与当前参数的具体数值写出来 */
-  const annotations: any[] = useMemo(() => {
+  const annotations: Array<Partial<Annotations>> = useMemo(() => {
     if (!model || !prefix || !defaultView) return []
     const x0 = defaultView.x[0]
     const x1 = defaultView.x[1]
@@ -928,7 +921,7 @@ export default function ProbabilityDistributions() {
     const inwardAnchor = (value: number) =>
       value <= x0 + 0.25 * xSpan ? 'left' : value >= x1 - 0.25 * xSpan ? 'right' : 'center'
 
-    const items: any[] = [
+    const items: Array<Partial<Annotations>> = [
       // 当前已用样本数：放在右上角，避开分布主体
       {
         ...labelStyle(INK_2),
@@ -1004,16 +997,24 @@ export default function ProbabilityDistributions() {
     return items
   }, [model, prefix, defaultView, mu, sigma])
 
-  const layout: any = model
+  const layout: Partial<Layout> & { editable?: boolean } = model
     ? {
         // uirevision：换分布 / 换参数才重新定标，单纯换一批样本保留用户的缩放
         uirevision: 'dist-' + (data?.distribution ?? '') + '-' + JSON.stringify(data?.params ?? {}),
         xaxis: axisWithView(
-          { title: '取值 x', zeroline: true, showspikes: false },
+          {
+            title: '取值 x' as unknown as Partial<DataTitle>,
+            zeroline: true,
+            showspikes: false,
+          },
           viewRange?.x ?? defaultView?.x
         ),
         yaxis: axisWithView(
-          { title: '频率（离散）/ 概率密度（连续）', zeroline: true, showspikes: false },
+          {
+            title: '频率（离散）/ 概率密度（连续）' as unknown as Partial<DataTitle>,
+            zeroline: true,
+            showspikes: false,
+          },
           viewRange?.y ?? defaultView?.y
         ),
         showlegend: false,
@@ -1471,8 +1472,11 @@ export default function ProbabilityDistributions() {
                       data={plotData}
                       layout={layout}
                       config={{ responsive: true, scrollZoom: true }}
-                      onRelayout={(event: any) => {
-                        const next = readViewRange(event, viewRange)
+                      onRelayout={(event: PlotRelayoutEvent) => {
+                        const next = readViewRange(
+                          event as unknown as Record<string, unknown>,
+                          viewRange
+                        )
                         if (next === 'reset') setViewRange(null)
                         else if (next) setViewRange(next)
                       }}

@@ -68,7 +68,7 @@ export const HALLS: Record<HallId, HallDef> = {
     room: 'roomIntegral',
     mentor: 'sage',
     mentorName: '积分导师 · 莱布尼茨',
-    topics: ['integral-indef', 'integral-def', 'series'],
+    topics: ['integral-indef', 'integral-def', 'series', 'integral-app'],
   },
 }
 
@@ -91,16 +91,56 @@ export const TOPICS: TopicDef[] = [
   },
   { id: 'series', hall: 'integral', name: '级数初步', desc: '几何级数、p-级数、收敛必要条件' },
   // 线性代数（主站练习，不进 2D 小镇）
-  { id: 'matrix-basics', hall: 'linear-algebra', name: '矩阵与行列式', desc: '行列式计算、矩阵运算、秩与几何意义' },
-  { id: 'linear-systems', hall: 'linear-algebra', name: '线性方程组', desc: '高斯消元、解的判定、秩与解的结构' },
-  { id: 'eigenvalues', hall: 'linear-algebra', name: '特征值与特征向量', desc: '特征方程、对角化、几何解释' },
+  {
+    id: 'matrix-basics',
+    hall: 'linear-algebra',
+    name: '矩阵与行列式',
+    desc: '行列式计算、矩阵运算、秩与几何意义',
+  },
+  {
+    id: 'linear-systems',
+    hall: 'linear-algebra',
+    name: '线性方程组',
+    desc: '高斯消元、解的判定、秩与解的结构',
+  },
+  {
+    id: 'eigenvalues',
+    hall: 'linear-algebra',
+    name: '特征值与特征向量',
+    desc: '特征方程、对角化、几何解释',
+  },
   // 概率论与数理统计（主站练习，不进 2D 小镇）
-  { id: 'probability-basics', hall: 'probability', name: '概率基础', desc: '古典概型、条件概率、独立与贝叶斯' },
-  { id: 'distributions', hall: 'probability', name: '随机变量与分布', desc: '期望方差、二项/泊松/正态/指数分布' },
-  { id: 'central-limit', hall: 'probability', name: '中心极限定理', desc: '样本均值、标准误、大数定律' },
-  { id: 'hypothesis-testing', hall: 'probability', name: '假设检验', desc: 'p 值、显著性水平、z/t 检验' },
+  {
+    id: 'probability-basics',
+    hall: 'probability',
+    name: '概率基础',
+    desc: '古典概型、条件概率、独立与贝叶斯',
+  },
+  {
+    id: 'distributions',
+    hall: 'probability',
+    name: '随机变量与分布',
+    desc: '期望方差、二项/泊松/正态/指数分布',
+  },
+  {
+    id: 'central-limit',
+    hall: 'probability',
+    name: '中心极限定理',
+    desc: '样本均值、标准误、大数定律',
+  },
+  {
+    id: 'hypothesis-testing',
+    hall: 'probability',
+    name: '假设检验',
+    desc: 'p 值、显著性水平、z/t 检验',
+  },
   // 微积分进阶（主站练习；2D 小镇只有三馆，这些主题不进游戏）
-  { id: 'integral-app', hall: 'integral', name: '定积分的应用', desc: '面积、旋转体体积、弧长、平均值与变力做功' },
+  {
+    id: 'integral-app',
+    hall: 'integral',
+    name: '定积分的应用',
+    desc: '面积、旋转体体积、弧长、平均值与变力做功',
+  },
   {
     id: 'ode',
     hall: 'calculus-advanced',
@@ -157,7 +197,37 @@ export const TOPICS: TopicDef[] = [
     name: '回归与方差分析',
     desc: '最小二乘回归、决定系数与单因素方差分析',
   },
-  { id: 'markov-chain', hall: 'probability', name: '马尔可夫链', desc: '转移矩阵、状态分类、平稳分布与极限分布' },
+  {
+    id: 'markov-chain',
+    hall: 'probability',
+    name: '马尔可夫链',
+    desc: '转移矩阵、状态分类、平稳分布与极限分布',
+  },
+  // 预备知识（主站练习，不进 2D 小镇）
+  {
+    id: 'basic-functions',
+    hall: 'foundation',
+    name: '函数与初等函数',
+    desc: '定义域、值域、单调性、奇偶性、周期性与复合函数',
+  },
+  {
+    id: 'trigonometry',
+    hall: 'foundation',
+    name: '三角函数',
+    desc: '单位圆定义、图像变换、恒等式与反三角函数',
+  },
+  {
+    id: 'exp-log',
+    hall: 'foundation',
+    name: '指数与对数',
+    desc: '指数函数与对数函数的性质、运算法则与换底公式',
+  },
+  {
+    id: 'sequences',
+    hall: 'foundation',
+    name: '数列',
+    desc: '等差、等比数列的通项与前 n 项和，单调性与有界性',
+  },
 ]
 
 // 题库数据由后端 JSON 生成，运行 python3 scripts/sync_question_bank.py 同步。

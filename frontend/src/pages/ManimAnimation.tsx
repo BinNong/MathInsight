@@ -447,7 +447,11 @@ export default function ManimAnimation() {
             )}
 
             {isTerminal && renderLog && (
-              <CollapsibleSection title="渲染日志（技术细节）" defaultExpanded={false} variant="default">
+              <CollapsibleSection
+                title="渲染日志（技术细节）"
+                defaultExpanded={false}
+                variant="default"
+              >
                 <pre
                   style={{
                     background: 'var(--paper)',

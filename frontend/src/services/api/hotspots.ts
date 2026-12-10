@@ -54,7 +54,10 @@ interface ApiResponse<T> {
 
 export const hotspotsApi = {
   async list(params: { branch?: string; category?: string; search?: string; limit?: number } = {}) {
-    const response = await client.get<ApiResponse<{ items: HotspotSummary[]; total: number }>>('/hotspots', { params })
+    const response = await client.get<ApiResponse<{ items: HotspotSummary[]; total: number }>>(
+      '/hotspots',
+      { params }
+    )
     return response.data
   },
 
@@ -64,7 +67,9 @@ export const hotspotsApi = {
   },
 
   async get(id: string) {
-    const response = await client.get<ApiResponse<HotspotDetail>>(`/hotspots/${encodeURIComponent(id)}`)
+    const response = await client.get<ApiResponse<HotspotDetail>>(
+      `/hotspots/${encodeURIComponent(id)}`
+    )
     return response.data
   },
 }

@@ -49,7 +49,9 @@ export default function UserBadge() {
   return (
     <>
       <div className={`user-badge${menuOpen ? ' is-open' : ''}`} ref={badgeRef}>
-        <span className="user-badge-seal" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</span>
+        <span className="user-badge-seal" aria-hidden="true">
+          {user.username.slice(0, 1).toUpperCase()}
+        </span>
         <span className="user-badge-name">{user.username}</span>
         <div className="user-badge-actions">
           <button
@@ -61,9 +63,16 @@ export default function UserBadge() {
             改密
           </button>
           {user.is_admin && (
-            <Link to="/admin" className="user-badge-admin">管理</Link>
+            <Link to="/admin" className="user-badge-admin">
+              管理
+            </Link>
           )}
-          <button type="button" className="user-badge-logout" onClick={handleLogout} disabled={busy}>
+          <button
+            type="button"
+            className="user-badge-logout"
+            onClick={handleLogout}
+            disabled={busy}
+          >
             {busy ? '退出中…' : '退出'}
           </button>
         </div>

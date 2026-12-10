@@ -121,9 +121,7 @@ export default function VisualizationWorkspace({
                 aria-pressed={layout.controlsCollapsed}
                 onClick={toggleControls}
                 title={
-                  layout.controlsCollapsed
-                    ? '展开左侧控制面板'
-                    : '收起左侧控制面板，把空间让给图表'
+                  layout.controlsCollapsed ? '展开左侧控制面板' : '收起左侧控制面板，把空间让给图表'
                 }
               >
                 {layout.controlsCollapsed ? '▶ 展开控制' : '◀ 收起控制'}
@@ -134,9 +132,7 @@ export default function VisualizationWorkspace({
                   className="btn btn-ghost btn-sm"
                   aria-pressed={layout.infoCollapsed}
                   onClick={toggleInfo}
-                  title={
-                    layout.infoCollapsed ? '展开右侧说明栏' : '收起右侧说明栏，把空间让给图表'
-                  }
+                  title={layout.infoCollapsed ? '展开右侧说明栏' : '收起右侧说明栏，把空间让给图表'}
                 >
                   {layout.infoCollapsed ? '◀ 展开说明' : '收起说明 ▶'}
                 </button>

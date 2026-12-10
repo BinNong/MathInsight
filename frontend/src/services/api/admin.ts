@@ -48,17 +48,22 @@ export const adminApi = {
     return response.data.data
   },
 
-  async users(params: {
-    q?: string
-    page?: number
-    page_size?: number
-    include_inactive?: boolean
-  } = {}): Promise<PagedResult<AdminUser>> {
+  async users(
+    params: {
+      q?: string
+      page?: number
+      page_size?: number
+      include_inactive?: boolean
+    } = {}
+  ): Promise<PagedResult<AdminUser>> {
     const response = await client.get('/admin/users', { params })
     return response.data.data
   },
 
-  async updateUser(id: number, payload: Partial<Pick<AdminUser, 'is_active' | 'is_admin'>>): Promise<AdminUser> {
+  async updateUser(
+    id: number,
+    payload: Partial<Pick<AdminUser, 'is_active' | 'is_admin'>>
+  ): Promise<AdminUser> {
     const response = await client.patch(`/admin/users/${id}`, payload)
     return response.data.data
   },
@@ -71,11 +76,13 @@ export const adminApi = {
     await client.post(`/admin/users/${id}/reset-password`, { new_password: newPassword })
   },
 
-  async invites(params: {
-    q?: string
-    page?: number
-    page_size?: number
-  } = {}): Promise<PagedResult<AdminInvite>> {
+  async invites(
+    params: {
+      q?: string
+      page?: number
+      page_size?: number
+    } = {}
+  ): Promise<PagedResult<AdminInvite>> {
     const response = await client.get('/admin/invites', { params })
     return response.data.data
   },

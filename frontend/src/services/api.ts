@@ -124,12 +124,7 @@ export { vectorFieldApi } from './api/vectorField'
 export type { GenerateAnimationRequest, GenerateAnimationResponse } from './api/manim'
 export { manimApi } from './api/manim'
 
-export type {
-  AuthUser,
-  AuthResult,
-  RegisterRequest,
-  LoginRequest,
-} from './api/auth'
+export type { AuthUser, AuthResult, RegisterRequest, LoginRequest } from './api/auth'
 export { authApi } from './api/auth'
 
 export type {

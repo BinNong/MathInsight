@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import { linearAlgebraApi, MatrixTransformData, EigenValue } from '../services/api'
 import { axisWithView, readViewRange, type ViewRange } from '../utils/viewRange'
@@ -22,6 +24,54 @@ import {
   PURPLE,
 } from '../lib/plotTheme'
 import { fmt, labelStyle } from '../lib/plotAnnotations'
+
+/**
+ * 一条曲线的描述。只写本页真正用到的字段，避免 any。
+ */
+interface Trace {
+  x?: Array<number | null>
+  y?: Array<number | null>
+  type?: 'scatter'
+  mode?: 'lines' | 'markers' | 'lines+markers'
+  name?: string
+  line?: { color?: string; width?: number; dash?: string }
+  marker?: { color?: string; size?: number }
+  fill?: 'toself'
+  fillcolor?: string
+  opacity?: number
+  hoverinfo?: string
+  hovertemplate?: string
+  showlegend?: boolean
+  meta?: string
+}
+
+/** 图上标注：plotly 的字段很宽，这里用宽松的键值对描述 */
+type Annotation = Record<string, unknown>
+
+/** 坐标轴配置：标题、零线、尖刺与视口范围 */
+interface AxisSpec {
+  title: string
+  zeroline: boolean
+  showspikes: boolean
+  scaleanchor?: string
+  scaleratio?: number
+  autorange: boolean
+  range?: [number, number]
+}
+
+/** 本页的图表布局：字段名与 plotly 的 layout 对齐 */
+interface PlotLayout {
+  uirevision: string
+  xaxis: AxisSpec
+  yaxis: AxisSpec
+  showlegend: boolean
+  hovermode: string
+  dragmode: string
+  editable: boolean
+  autosize: boolean
+  annotations: Annotation[]
+  margin: { t: number; r: number; b: number; l: number }
+}
 
 interface MatrixValues {
   a: number
@@ -337,7 +387,7 @@ export default function MatrixTransform() {
         } else {
           setError(response.error || '计算失败')
         }
-      } catch (err: any) {
+      } catch {
         setError('无法连接到服务器')
       } finally {
         setLoading(false)
@@ -460,9 +510,9 @@ export default function MatrixTransform() {
   }, [data])
 
   /** 图上的数据：网格、单位圆、基向量、特征方向 */
-  const plotData = useMemo<any[]>(() => {
+  const plotData = useMemo<Trace[]>(() => {
     if (!data) return []
-    const plots: any[] = []
+    const plots: Trace[] = []
     const circle = unitCirclePoints()
     const grid = data.unit_grid
     const current = currentMatrix
@@ -612,9 +662,9 @@ export default function MatrixTransform() {
   }, [data, currentMatrix, directions, progress, showEigenvectors])
 
   /** 图上标注：把 det A、特征值、基向量坐标写成具体数值 */
-  const annotations = useMemo<any[]>(() => {
+  const annotations = useMemo<Annotation[]>(() => {
     if (!data) return []
-    const list: any[] = []
+    const list: Annotation[] = []
 
     if (showDeterminant) {
       const flips = detTarget < -ZERO_TOLERANCE
@@ -692,7 +742,7 @@ export default function MatrixTransform() {
     return list
   }, [data, detTarget, currentMatrix, directions, showDeterminant, showEigenvectors])
 
-  const layout: any = data
+  const layout: Partial<PlotLayout> = data
     ? {
         // uirevision：动画与重新取数时保留用户自己的缩放
         uirevision: 'matrix-' + [matrix.a, matrix.b, matrix.c, matrix.d].join('_'),
@@ -1124,11 +1174,14 @@ export default function MatrixTransform() {
                   {renderReadout()}
                   <div className="visualization-plot-wrapper">
                     <Plot
-                      data={plotData}
-                      layout={layout}
+                      data={plotData as unknown as PlotParams['data']}
+                      layout={layout as unknown as PlotParams['layout']}
                       config={{ responsive: true, scrollZoom: true }}
-                      onRelayout={(event: any) => {
-                        const next = readViewRange(event, viewRange)
+                      onRelayout={(event: PlotRelayoutEvent) => {
+                        const next = readViewRange(
+                          event as unknown as Record<string, unknown>,
+                          viewRange
+                        )
                         if (next === 'reset') setViewRange(null)
                         else if (next) setViewRange(next)
                       }}

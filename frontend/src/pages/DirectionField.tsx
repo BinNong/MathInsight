@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Data } from 'plotly.js'
+import type { Annotations, Data, Layout, PlotMouseEvent, PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import PageHeader from '../components/PageHeader'
 import ControlPanel from '../components/ControlPanel'
@@ -9,7 +9,17 @@ import VisualizationWorkspace from '../components/VisualizationWorkspace'
 import CollapsibleSection from '../components/CollapsibleSection'
 import './ExperimentShared.css'
 import { axisWithView, readViewRange, type ViewRange } from '../utils/viewRange'
-import { AZURITE, CINNABAR, GAMBOGE, INDIGO, INK, INK_2, INK_3, MALACHITE, PURPLE } from '../lib/plotTheme'
+import {
+  AZURITE,
+  CINNABAR,
+  GAMBOGE,
+  INDIGO,
+  INK,
+  INK_2,
+  INK_3,
+  MALACHITE,
+  PURPLE,
+} from '../lib/plotTheme'
 import { fmt, labelStyle } from '../lib/plotAnnotations'
 import { parseJsonParam, useShareState } from '../lib/shareState'
 
@@ -152,9 +162,7 @@ class ExprParser {
       const right = this.parseTerm()
       const lhs = left
       left =
-        token.text === '+'
-          ? (x, y) => lhs(x, y) + right(x, y)
-          : (x, y) => lhs(x, y) - right(x, y)
+        token.text === '+' ? (x, y) => lhs(x, y) + right(x, y) : (x, y) => lhs(x, y) - right(x, y)
     }
     return left
   }
@@ -170,9 +178,7 @@ class ExprParser {
         const right = this.parseUnary()
         const lhs = left
         left =
-          token.text === '*'
-            ? (x, y) => lhs(x, y) * right(x, y)
-            : (x, y) => lhs(x, y) / right(x, y)
+          token.text === '*' ? (x, y) => lhs(x, y) * right(x, y) : (x, y) => lhs(x, y) / right(x, y)
         continue
       }
       // 隐式乘法：2x、3(x+1)、sin(x)cos(x)
@@ -239,7 +245,8 @@ class ExprParser {
         this.take()
         const arg = this.parseExpression()
         const close = this.take()
-        if (!close || close.kind !== 'rightParen') throw new ExprError(`函数 ${name} 的括号没有配对`)
+        if (!close || close.kind !== 'rightParen')
+          throw new ExprError(`函数 ${name} 的括号没有配对`)
         const fn = FUNCTIONS[name]
         if (!fn) throw new ExprError(`暂不支持函数「${name}」`)
         return (x, y) => fn(arg(x, y))
@@ -912,10 +919,7 @@ export default function DirectionField() {
     })
   }, [expr, density, ics, isoclineLevel, stepCount, publishShare])
 
-  const preset = useMemo(
-    () => PRESETS.find((item) => item.key === presetKey) ?? null,
-    [presetKey]
-  )
+  const preset = useMemo(() => PRESETS.find((item) => item.key === presetKey) ?? null, [presetKey])
 
   /** 计算区：预设给出，或由当前初值推算 */
   const window: ViewBox = useMemo(() => {
@@ -948,8 +952,7 @@ export default function DirectionField() {
     try {
       return { fn: compileExpression(expr) as ExprFn | null, error: null as string | null }
     } catch (error) {
-      const message =
-        error instanceof ExprError ? error.message : '表达式无法解析，请检查输入'
+      const message = error instanceof ExprError ? error.message : '表达式无法解析，请检查输入'
       return { fn: null as ExprFn | null, error: message }
     }
   }, [expr])
@@ -1017,14 +1020,8 @@ export default function DirectionField() {
     const padX = Math.max((maxX - minX) * 0.12, 0.3)
     const padY = Math.max((maxY - minY) * 0.12, 0.3)
     return {
-      x: [
-        Math.max(window.x[0], minX - padX),
-        Math.min(window.x[1], maxX + padX),
-      ],
-      y: [
-        Math.max(window.y[0], minY - padY),
-        Math.min(window.y[1], maxY + padY),
-      ],
+      x: [Math.max(window.x[0], minX - padX), Math.min(window.x[1], maxX + padX)],
+      y: [Math.max(window.y[0], minY - padY), Math.min(window.y[1], maxY + padY)],
     }
   }, [curves, window, ics])
 
@@ -1110,8 +1107,10 @@ export default function DirectionField() {
     const start = Math.abs(activeCurve.initial.y - target)
     const tolerance = 1e-3 * (1 + Math.abs(target))
     if (now <= tolerance) return { state: 'on' as ApproachState, distance: now, level: target }
-    if (now < start - tolerance) return { state: 'closer' as ApproachState, distance: now, level: target }
-    if (now > start + tolerance) return { state: 'farther' as ApproachState, distance: now, level: target }
+    if (now < start - tolerance)
+      return { state: 'closer' as ApproachState, distance: now, level: target }
+    if (now > start + tolerance)
+      return { state: 'farther' as ApproachState, distance: now, level: target }
     return { state: 'level' as ApproachState, distance: now, level: target }
   }, [activeCurve, currentPoint, currentSlope, equilibria])
 
@@ -1364,7 +1363,7 @@ export default function DirectionField() {
 
   /** 点击图形：落在解曲线上就切换聚焦初值，落在方向场格点就放一个新的初值 */
   const handlePlotClick = useCallback(
-    (event: any) => {
+    (event: PlotMouseEvent) => {
       const points = event?.points
       if (!points || points.length === 0) return
       const point = points[0]
@@ -1374,9 +1373,12 @@ export default function DirectionField() {
         return
       }
       if (point.curveNumber !== pickerTraceIndex) return
-      if (point.x === undefined || point.y === undefined) return
+      if (typeof point.x === 'undefined' || typeof point.y === 'undefined') return
       if (ics.length >= MAX_IC_COUNT) return
-      addIC({ x: Number(point.x.toFixed(4)), y: Number(point.y.toFixed(4)) })
+      // plotly 在散点图上给的坐标就是数字，这里收窄类型以便调用 toFixed
+      const px = point.x as number
+      const py = point.y as number
+      addIC({ x: Number(px.toFixed(4)), y: Number(py.toFixed(4)) })
     },
     [curveTraceIndex, pickerTraceIndex, ics.length, addIC]
   )
@@ -1419,8 +1421,8 @@ export default function DirectionField() {
   }, [activeCurve, visibleRange])
 
   /** 图上标注：初值点、当前解点、解曲线端点 */
-  const annotations: any[] = useMemo(() => {
-    const items: any[] = []
+  const annotations: Array<Partial<Annotations>> = useMemo(() => {
+    const items: Array<Partial<Annotations>> = []
     if (!activeCurve) return items
     const color = CURVE_COLORS[activeCurve.index % CURVE_COLORS.length]
     items.push({
@@ -1476,7 +1478,7 @@ export default function DirectionField() {
     return items
   }, [activeCurve, currentPoint, endpointMark, equilibria, visibleRange])
 
-  const layout: any = {
+  const layout: Partial<Layout> & { editable?: boolean } = {
     uirevision: 'direction-field-' + expr,
     xaxis: axisWithView(
       { title: { text: 'x' }, zeroline: true, showspikes: false },
@@ -1517,7 +1519,10 @@ export default function DirectionField() {
           当前初值
         </span>
         <span className="viz-readout-cell">
-          (x₀, y₀) = <b>({fmt(initial?.x ?? 0, 3)}, {fmt(initial?.y ?? 0, 3)})</b>
+          (x₀, y₀) ={' '}
+          <b>
+            ({fmt(initial?.x ?? 0, 3)}, {fmt(initial?.y ?? 0, 3)})
+          </b>
         </span>
         <span className="viz-readout-side" style={{ color: PURPLE }}>
           当前解点
@@ -1661,11 +1666,7 @@ export default function DirectionField() {
 
   /** 初值是否落在计算区内 */
   const icOutsideWindow = ics.some(
-    (ic) =>
-      ic.x < window.x[0] ||
-      ic.x > window.x[1] ||
-      ic.y < window.y[0] ||
-      ic.y > window.y[1]
+    (ic) => ic.x < window.x[0] || ic.x > window.x[1] || ic.y < window.y[0] || ic.y > window.y[1]
   )
 
   return (
@@ -1681,7 +1682,9 @@ export default function DirectionField() {
         ]}
       />
       <p className="experiment-lead">
-        一阶微分方程 y′ = f(x, y) 在每个点都规定了一个斜率。方向场把这些斜率画成小线段；从任意初值出发，解曲线沿着这些线段流动。这就是「积分」的几何图像。全部数值计算都在页面内完成：方向场、解曲线、等倾线与平衡解都由本地固定步长 RK4 与网格扫描得到。
+        一阶微分方程 y′ = f(x, y)
+        在每个点都规定了一个斜率。方向场把这些斜率画成小线段；从任意初值出发，解曲线沿着这些线段流动。这就是「积分」的几何图像。全部数值计算都在页面内完成：方向场、解曲线、等倾线与平衡解都由本地固定步长
+        RK4 与网格扫描得到。
       </p>
 
       <VisualizationWorkspace
@@ -1758,13 +1761,16 @@ export default function DirectionField() {
                 placeholder="例如 x - y、y*(1-y)、x**2 + y"
               />
               <small>
-                可用变量 x、y 与常用函数（sin、cos、tan、exp、log、ln、sqrt、abs 等）；支持 ** 与 ^ 表示幂
+                可用变量 x、y 与常用函数（sin、cos、tan、exp、log、ln、sqrt、abs 等）；支持 ** 与 ^
+                表示幂
               </small>
               {compiled.error && <div className="form-helper">表达式有问题：{compiled.error}</div>}
             </div>
 
             <div className="form-group">
-              <label>方向场密度：{density} × {density}</label>
+              <label>
+                方向场密度：{density} × {density}
+              </label>
               <input
                 type="range"
                 min="9"
@@ -1922,8 +1928,11 @@ export default function DirectionField() {
                       layout={layout}
                       config={{ responsive: true, scrollZoom: true }}
                       onClick={handlePlotClick}
-                      onRelayout={(event: any) => {
-                        const next = readViewRange(event, viewRange)
+                      onRelayout={(event: PlotRelayoutEvent) => {
+                        const next = readViewRange(
+                          event as unknown as Record<string, unknown>,
+                          viewRange
+                        )
                         if (next === 'reset') setViewRange(null)
                         else if (next) setViewRange(next)
                       }}
@@ -1946,10 +1955,12 @@ export default function DirectionField() {
             <>
               <CollapsibleSection title="如何读方向场" defaultExpanded>
                 <p className="info-text">
-                  方向场上每个小线段表示：如果解曲线经过该点，它在此处的切线斜率就是 f(x, y)。线段颜色按斜率分档：蓝色系是下降、灰色接近水平、黄色到朱红是上升，越鲜艳表示越陡。把无数个这样的方向连起来，就得到解的走势——即使写不出解析式，也能看出行为。
+                  方向场上每个小线段表示：如果解曲线经过该点，它在此处的切线斜率就是 f(x,
+                  y)。线段颜色按斜率分档：蓝色系是下降、灰色接近水平、黄色到朱红是上升，越鲜艳表示越陡。把无数个这样的方向连起来，就得到解的走势——即使写不出解析式，也能看出行为。
                 </p>
                 <p className="info-text">
-                  积分曲线是从初值 (x₀, y₀) 出发的特解；点一下图里的曲线可以切换当前追踪的那条，粗线段表示动画已经走过的部分。悬停方向场格点会显示该点的坐标，点击可以把它设成新的初值。
+                  积分曲线是从初值 (x₀, y₀)
+                  出发的特解；点一下图里的曲线可以切换当前追踪的那条，粗线段表示动画已经走过的部分。悬停方向场格点会显示该点的坐标，点击可以把它设成新的初值。
                 </p>
               </CollapsibleSection>
 

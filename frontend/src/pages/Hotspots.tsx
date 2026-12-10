@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { hotspotsApi, BRANCH_LABELS, type HotspotSummary, type HotspotMeta } from '../services/api/hotspots'
+import {
+  hotspotsApi,
+  BRANCH_LABELS,
+  type HotspotSummary,
+  type HotspotMeta,
+} from '../services/api/hotspots'
 import './Hotspots.css'
 
 const BRANCH_FILTERS = [
@@ -40,7 +45,9 @@ export default function Hotspots() {
       }
     }
     load()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const filtered = useMemo(() => {
@@ -101,7 +108,11 @@ export default function Hotspots() {
       </div>
 
       {loading && <p className="hotspots-status">正在加载解读…</p>}
-      {error && <p className="hotspots-status error" role="alert">{error}</p>}
+      {error && (
+        <p className="hotspots-status error" role="alert">
+          {error}
+        </p>
+      )}
       {!loading && !error && filtered.length === 0 && (
         <p className="hotspots-status">这个筛选下还没有解读，换个条件试试。</p>
       )}
@@ -121,10 +132,14 @@ export default function Hotspots() {
               <div className="hotspot-card-tags">
                 <span className="hotspot-card-branch">{BRANCH_LABELS[it.branch] ?? it.branch}</span>
                 {it.tags.slice(0, 3).map((tag) => (
-                  <span key={tag} className="hotspot-card-tag">{tag}</span>
+                  <span key={tag} className="hotspot-card-tag">
+                    {tag}
+                  </span>
                 ))}
               </div>
-              <span className="hotspot-card-more">读解读 <span aria-hidden="true">→</span></span>
+              <span className="hotspot-card-more">
+                读解读 <span aria-hidden="true">→</span>
+              </span>
             </Link>
           ))}
         </div>

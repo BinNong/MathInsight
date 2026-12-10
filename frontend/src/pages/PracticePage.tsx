@@ -4,10 +4,16 @@ import PageHeader from '../components/PageHeader'
 import QuestionExplanation, { type RichQuestion } from '../components/QuestionExplanation'
 import SimilarPractice from '../components/SimilarPractice'
 import { MASTERY_LABEL, useMasteryStore } from '../world2d/store'
-import { QUESTION_BANK, TOPICS, relatedQuestions, type BankQuestion } from '../world2d/data/questions'
+import {
+  QUESTION_BANK,
+  TOPICS,
+  relatedQuestions,
+  type BankQuestion,
+} from '../world2d/data/questions'
 import { formatDueAt, useReviewStore } from '../stores/reviewStore'
 import { useStudyLogStore } from '../stores/studyLogStore'
 import {
+  TOPIC_EXTRA_ROUTES,
   TOPIC_ROUTES,
   dueReviewItems,
   topicMastery,
@@ -19,7 +25,12 @@ import './PracticePage.css'
 const DIFFICULTY_LABEL = ['', '基础', '进阶', '挑战']
 
 const SUBJECT_GROUPS = [
-  { id: 'calculus', name: '微积分', halls: ['limit', 'derivative', 'integral', 'calculus-advanced'] },
+  { id: 'foundation', name: '预备知识', halls: ['foundation'] },
+  {
+    id: 'calculus',
+    name: '微积分',
+    halls: ['limit', 'derivative', 'integral', 'calculus-advanced'],
+  },
   { id: 'linear-algebra', name: '线性代数', halls: ['linear-algebra'] },
   { id: 'probability', name: '概率统计', halls: ['probability'] },
 ] as const
@@ -44,15 +55,13 @@ export default function PracticePage() {
   const topic = TOPICS.find((t) => t.id === topicId) || TOPICS[0]
 
   // 复习模式：错题 + 已作答且到期题，跨全部知识点
-  const reviewQueue = useMemo(
-    () => dueReviewItems(topics, reviewEntries),
-    [topics, reviewEntries]
-  )
+  const reviewQueue = useMemo(() => dueReviewItems(topics, reviewEntries), [topics, reviewEntries])
 
   const questions: Array<{ q: BankQuestion; topicId: string }> = useMemo(
-    () => (mode === 'review'
-      ? reviewQueue
-      : QUESTION_BANK.filter((q) => q.topic === topic.id).map((q) => ({ q, topicId: q.topic }))),
+    () =>
+      mode === 'review'
+        ? reviewQueue
+        : QUESTION_BANK.filter((q) => q.topic === topic.id).map((q) => ({ q, topicId: q.topic })),
     [mode, reviewQueue, topic.id]
   )
   const queueCurrent = questions.find((it) => it.q.id === currentId) || questions[0]
@@ -107,7 +116,11 @@ export default function PracticePage() {
     event.preventDefault()
     const value = jumpRef.current?.value.trim().toLowerCase() || ''
     const found = questions.find((it) => it.q.id === value)
-    if (found) { setCurrentId(found.q.id); setPicked(null); setAnswered(null) }
+    if (found) {
+      setCurrentId(found.q.id)
+      setPicked(null)
+      setAnswered(null)
+    }
   }
 
   const totalQuestions = QUESTION_BANK.length
@@ -120,7 +133,9 @@ export default function PracticePage() {
 
   /** 把一道题交给 AI 解题助手讲解（本地引擎也能解，不需要额外配置） */
   const askAi = (question: BankQuestion) => {
-    navigate('/solver', { state: { problem: `请讲解这道题，并说明每一步为什么这样做：${question.q}` } })
+    navigate('/solver', {
+      state: { problem: `请讲解这道题，并说明每一步为什么这样做：${question.q}` },
+    })
   }
   const reviewDue = reviewQueue.length
   const wrongCount = useMemo(
@@ -133,18 +148,27 @@ export default function PracticePage() {
       <PageHeader backTo="/knowledge-map" backLabel="返回知识地图" title="题库练习" />
 
       <p className="practice-lead">
-        {totalQuestions} 道结构化题目，覆盖微积分、线性代数与概率统计。答题结果写入掌握度并云端同步；错题会自动进入复习队列，按间隔重复安排下次复习。
+        {totalQuestions}{' '}
+        道结构化题目，覆盖微积分、线性代数与概率统计。答题结果写入掌握度并云端同步；错题会自动进入复习队列，按间隔重复安排下次复习。
       </p>
 
       <div className="practice-mode-switch" role="tablist" aria-label="练习模式">
-        <button type="button" role="tab" aria-selected={mode === 'normal'}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'normal'}
           className={`practice-mode-btn${mode === 'normal' ? ' active' : ''}`}
-          onClick={() => switchMode('normal')}>
+          onClick={() => switchMode('normal')}
+        >
           知识点练习
         </button>
-        <button type="button" role="tab" aria-selected={mode === 'review'}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={mode === 'review'}
           className={`practice-mode-btn${mode === 'review' ? ' active' : ''}`}
-          onClick={() => switchMode('review')}>
+          onClick={() => switchMode('review')}
+        >
           错题复习 {reviewDue > 0 && <span className="practice-mode-badge">{reviewDue}</span>}
         </button>
       </div>
@@ -157,11 +181,18 @@ export default function PracticePage() {
               {TOPICS.filter((t) => group.halls.includes(t.hall as never)).map((t) => {
                 const m = topicMastery(t.id, topics)
                 return (
-                  <button key={t.id} type="button" role="tab" aria-selected={t.id === topic.id}
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={t.id === topic.id}
                     className={`practice-topic${t.id === topic.id ? ' active' : ''}`}
-                    onClick={() => selectTopic(t.id)}>
+                    onClick={() => selectTopic(t.id)}
+                  >
                     {t.name}
-                    <span className={`practice-topic-lv lv${m.level}`}>{MASTERY_LABEL[m.level]}</span>
+                    <span className={`practice-topic-lv lv${m.level}`}>
+                      {MASTERY_LABEL[m.level]}
+                    </span>
                   </button>
                 )
               })}
@@ -170,7 +201,8 @@ export default function PracticePage() {
         </div>
       ) : (
         <p className="practice-review-hint">
-          以下是你的错题与到期复习题（共 {reviewDue} 道），按间隔重复算法安排。答对后间隔逐次拉长，答错则当天重新排队。
+          以下是你的错题与到期复习题（共 {reviewDue}{' '}
+          道），按间隔重复算法安排。答对后间隔逐次拉长，答错则当天重新排队。
         </p>
       )}
 
@@ -180,15 +212,26 @@ export default function PracticePage() {
             <div>
               <h2>{mode === 'review' ? '错题复习' : topic.name}</h2>
               <p>{mode === 'review' ? '温故而知新，把错题变成真正掌握的知识' : topic.desc}</p>
-              {mode === 'normal' && TOPIC_ROUTES[topic.id] && (
-                <Link className="btn btn-ghost btn-sm" to={TOPIC_ROUTES[topic.id]}>
-                  去看「{topic.name}」的可视化 →
-                </Link>
+              {mode === 'normal' && (TOPIC_ROUTES[topic.id] || TOPIC_EXTRA_ROUTES[topic.id]) && (
+                <div className="practice-viz-links">
+                  {TOPIC_ROUTES[topic.id] && (
+                    <Link className="btn btn-ghost btn-sm" to={TOPIC_ROUTES[topic.id]}>
+                      去看「{topic.name}」的可视化 →
+                    </Link>
+                  )}
+                  {(TOPIC_EXTRA_ROUTES[topic.id] ?? []).map((extra) => (
+                    <Link key={extra.route} className="btn btn-ghost btn-sm" to={extra.route}>
+                      去看「{extra.label}」的可视化 →
+                    </Link>
+                  ))}
+                </div>
               )}
             </div>
             <div className="practice-mastery">
               <span>{mode === 'review' ? '待复习' : '掌握度'}</span>
-              <strong>{mode === 'review' ? `${reviewDue} 题` : MASTERY_LABEL[mastery.level]}</strong>
+              <strong>
+                {mode === 'review' ? `${reviewDue} 题` : MASTERY_LABEL[mastery.level]}
+              </strong>
               <small>
                 {mode === 'review'
                   ? `累计错题 ${wrongCount} 道`
@@ -202,8 +245,13 @@ export default function PracticePage() {
               <div className="practice-q-meta">
                 <span className="practice-q-id">{current.q.id}</span>
                 <span>难度 {DIFFICULTY_LABEL[current.q.difficulty]}</span>
-                <span>{mode === 'review' ? TOPICS.find((t) => t.id === current.topicId)?.name : ''}</span>
-                <span>第 {questions.findIndex((it) => it.q.id === current.q.id) + 1} / {questions.length} 题</span>
+                <span>
+                  {mode === 'review' ? TOPICS.find((t) => t.id === current.topicId)?.name : ''}
+                </span>
+                <span>
+                  第 {questions.findIndex((it) => it.q.id === current.q.id) + 1} /{' '}
+                  {questions.length} 题
+                </span>
                 <form className="practice-jump" onSubmit={handleJump}>
                   <input ref={jumpRef} name="jump" placeholder="跳到题号" aria-label="跳转到题目" />
                   <button type="submit">跳转</button>
@@ -220,8 +268,13 @@ export default function PracticePage() {
                     else if (i === picked) cls += ' wrong'
                   }
                   return (
-                    <button key={i} type="button" className={cls} disabled={picked !== null}
-                      onClick={() => answer(i)}>
+                    <button
+                      key={i}
+                      type="button"
+                      className={cls}
+                      disabled={picked !== null}
+                      onClick={() => answer(i)}
+                    >
                       <span className="practice-option-key">{i + 1}</span>
                       {opt}
                     </button>
@@ -230,7 +283,10 @@ export default function PracticePage() {
               </div>
 
               {picked !== null && (
-                <div className={`practice-feedback ${picked === current.q.answer ? 'ok' : 'bad'}`} role="status">
+                <div
+                  className={`practice-feedback ${picked === current.q.answer ? 'ok' : 'bad'}`}
+                  role="status"
+                >
                   <strong>{picked === current.q.answer ? '回答正确' : '回答有误'}</strong>
                   <QuestionExplanation question={current.q as RichQuestion} />
                   {picked === current.q.answer && (
@@ -250,25 +306,40 @@ export default function PracticePage() {
                   )}
                   <div className="practice-feedback-actions">
                     {picked !== current.q.answer && TOPIC_ROUTES[current.topicId] && (
-                      <Link
-                        className="btn btn-ghost btn-sm"
-                        to={TOPIC_ROUTES[current.topicId]}
-                      >
+                      <Link className="btn btn-ghost btn-sm" to={TOPIC_ROUTES[current.topicId]}>
                         回到可视化补一补 →
                       </Link>
                     )}
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => askAi(current.q)}>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => askAi(current.q)}
+                    >
                       让 AI 讲解这道题
                     </button>
-                    <button type="button" className="practice-next" onClick={next}>下一题 →</button>
+                    <button type="button" className="practice-next" onClick={next}>
+                      下一题 →
+                    </button>
                   </div>
                 </div>
               )}
             </>
           ) : (
             <div className="practice-empty">
-              <p>{mode === 'review' ? '太棒了，当前没有需要复习的题目！' : '这个知识点暂时没有题目。'}</p>
-              {mode === 'review' && <button type="button" className="btn btn-secondary" onClick={() => switchMode('normal')}>去做知识点练习</button>}
+              <p>
+                {mode === 'review'
+                  ? '太棒了，当前没有需要复习的题目！'
+                  : '这个知识点暂时没有题目。'}
+              </p>
+              {mode === 'review' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => switchMode('normal')}
+                >
+                  去做知识点练习
+                </button>
+              )}
             </div>
           )}
         </section>
@@ -277,7 +348,8 @@ export default function PracticePage() {
           <div className="practice-side-card">
             <h3>本次练习</h3>
             <p className="practice-session">
-              已答 <strong>{session.answered}</strong> 题 · 正确 <strong>{session.correct}</strong> 题
+              已答 <strong>{session.answered}</strong> 题 · 正确 <strong>{session.correct}</strong>{' '}
+              题
             </p>
             {session.answered > 0 && (
               <p className="practice-session-rate">
@@ -293,11 +365,22 @@ export default function PracticePage() {
                 const active = q.id === current?.q.id
                 const entry = reviewEntries[q.id]
                 return (
-                  <button key={q.id} type="button"
+                  <button
+                    key={q.id}
+                    type="button"
                     className={`practice-q-link${active ? ' active' : ''}${wrong ? ' wrong' : ''}`}
-                    onClick={() => { setCurrentId(q.id); setPicked(null); setAnswered(null) }}>
+                    onClick={() => {
+                      setCurrentId(q.id)
+                      setPicked(null)
+                      setAnswered(null)
+                    }}
+                  >
                     <span>{q.id}</span>
-                    <small>{entry ? `Lv${entry.streak} · ${formatDueAt(entry.dueAt)}` : `难度 ${q.difficulty}`}</small>
+                    <small>
+                      {entry
+                        ? `Lv${entry.streak} · ${formatDueAt(entry.dueAt)}`
+                        : `难度 ${q.difficulty}`}
+                    </small>
                   </button>
                 )
               })}

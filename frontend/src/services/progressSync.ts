@@ -128,8 +128,13 @@ export async function pullAndMerge(): Promise<void> {
       // 近期访问与时间取并集后按时间排序，收藏取并集
       const mergedProgress = {
         version: LEARNING_PROGRESS_VERSION,
-        favorites: Array.from(new Set([...localProgress.favorites, ...((remoteProgress.favorites as string[]) || [])])),
-        recent: [...localProgress.recent, ...((remoteProgress.recent as Array<{ id: string; visitedAt: number }>) || [])]
+        favorites: Array.from(
+          new Set([...localProgress.favorites, ...((remoteProgress.favorites as string[]) || [])])
+        ),
+        recent: [
+          ...localProgress.recent,
+          ...((remoteProgress.recent as Array<{ id: string; visitedAt: number }>) || []),
+        ]
           .sort((a, b) => b.visitedAt - a.visitedAt)
           .slice(0, 6),
       }
@@ -139,8 +144,12 @@ export async function pullAndMerge(): Promise<void> {
     // review 现在存 { entries, log }；旧版本是直接的 entries 映射，两种都要兼容
     const remoteReviewRaw = safeParse<Record<string, unknown>>(cloud.review ?? null)
     if (remoteReviewRaw) {
-      const wrapped = typeof remoteReviewRaw.entries === 'object' && remoteReviewRaw.entries !== null
-      const remoteReview = (wrapped ? remoteReviewRaw.entries : remoteReviewRaw) as Record<string, ReviewEntry>
+      const wrapped =
+        typeof remoteReviewRaw.entries === 'object' && remoteReviewRaw.entries !== null
+      const remoteReview = (wrapped ? remoteReviewRaw.entries : remoteReviewRaw) as Record<
+        string,
+        ReviewEntry
+      >
       const localReview = useReviewStore.getState().entries
       const mergedReview: Record<string, ReviewEntry> = { ...localReview }
       Object.entries(remoteReview).forEach(([id, remote]) => {

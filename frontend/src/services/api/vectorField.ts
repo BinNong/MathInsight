@@ -86,8 +86,8 @@ export interface LineIntegralRequest {
     y?: string
     t_range?: number[]
     segments?: Array<{
-      x: string | any
-      y: string | any
+      x: string
+      y: string
       t_range: number[]
     }>
   }
@@ -113,17 +113,20 @@ export interface LineIntegralData {
   }
 }
 
+/** 格林公式的区域参数：圆形给半径，矩形给四个边界 */
+export interface GreensRegionParams {
+  radius?: number
+  x_min?: number
+  x_max?: number
+  y_min?: number
+  y_max?: number
+}
+
 export interface GreensTheoremRequest {
   P: string
   Q: string
   region_type: 'circle' | 'rectangle'
-  region_params?: {
-    radius?: number
-    x_min?: number
-    x_max?: number
-    y_min?: number
-    y_max?: number
-  }
+  region_params?: GreensRegionParams
 }
 
 export interface GreensTheoremData {
@@ -147,7 +150,7 @@ export interface GreensTheoremData {
   }
   region: {
     type: string
-    params: any
+    params: GreensRegionParams
   }
 }
 
@@ -167,11 +170,22 @@ export interface VectorFieldPreset {
   potential?: string | null
 }
 
+/** 后端路径预设里的单段参数方程 */
+export interface PathPresetSegment {
+  x: string
+  y: string
+  t_range: number[]
+}
+
+/** 后端路径预设的参数方程：单段（x / y / t_range）或多段（segments） */
+export type PathPresetParametric =
+  { x: string; y: string; t_range: number[] } | { segments: PathPresetSegment[] }
+
 export interface PathPreset {
   id: string
   name: string
   description: string
-  parametric: any
+  parametric: PathPresetParametric
   is_closed: boolean
 }
 
@@ -472,9 +486,10 @@ export interface GaussTheoremData {
     type: SolidType
     name: string
     params: Record<string, number>
-    x: any
-    y: any
-    z: any
+    /** 立体表面网格：后端给出的是二维网格（球面 / 圆柱面 / 立方体六个面） */
+    x: number[][]
+    y: number[][]
+    z: number[][]
   }
   field: { P: string; Q: string; R: string }
 }

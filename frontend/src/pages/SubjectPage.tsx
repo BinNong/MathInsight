@@ -8,6 +8,7 @@ import { renderLatex } from '../utils/latex'
 import './Home.css'
 
 const SUBJECT_FIGURES: Record<string, string> = {
+  foundation: 'foundation',
   calculus: 'calculus',
   'linear-algebra': 'matrix',
   probability: 'clt',

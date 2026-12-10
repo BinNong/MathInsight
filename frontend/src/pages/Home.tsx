@@ -167,6 +167,7 @@ function FavoriteButton({
 
 /** 学科卡上的标本：学科的"代表图形" */
 const SUBJECT_FIGURES: Record<SubjectId, string> = {
+  foundation: 'foundation',
   calculus: 'calculus',
   'linear-algebra': 'matrix',
   probability: 'clt',

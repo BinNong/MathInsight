@@ -70,7 +70,9 @@ client.interceptors.response.use(
       const current = window.location.pathname
       const loginPath = '/mathinsight/login'
       if (!current.startsWith(loginPath)) {
-        window.location.assign(`${loginPath}?next=${encodeURIComponent(current + window.location.search)}`)
+        window.location.assign(
+          `${loginPath}?next=${encodeURIComponent(current + window.location.search)}`
+        )
       }
     }
 

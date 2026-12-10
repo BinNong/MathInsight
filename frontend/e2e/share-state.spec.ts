@@ -88,6 +88,59 @@ test.describe('实验状态分享', () => {
     expect(copied.searchParams.get('ev')).toBe('0')
   })
 
+  test('新页面同样遵守分享契约：奇异值分解页', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.goto('/mathinsight/svd?a=2&b=1&c=1&d=3&m=1')
+    await page.waitForSelector('.workspace-shell', { timeout: 10000 })
+
+    const numbers = page.locator('input[type="number"]')
+    await expect(numbers.nth(0)).toHaveValue('2')
+    await expect(numbers.nth(3)).toHaveValue('3')
+
+    await shareButton(page).click()
+    const copied = new URL(await page.evaluate(() => navigator.clipboard.readText()))
+    expect(copied.searchParams.get('a')).toBe('2')
+    expect(copied.searchParams.get('d')).toBe('3')
+    expect(copied.searchParams.get('m')).toBe('1')
+  })
+
+  // 预备知识四页：默认不带参数、带参数能复现并写进复制出的链接
+  const FOUNDATION_ROUTES = ['/basic-functions', '/trigonometry', '/exp-log', '/sequences']
+
+  for (const route of FOUNDATION_ROUTES) {
+    test(`预备知识页默认状态不带参数：${route}`, async ({ page }) => {
+      await page.goto(`/mathinsight${route}`)
+      await page.waitForSelector('.workspace-shell', { timeout: 15000 })
+
+      await expect(shareButton(page)).toBeVisible()
+      await expect(page).toHaveURL(new RegExp(`\\/mathinsight${route}$`))
+    })
+  }
+
+  test('预备知识页：函数与初等函数的表达式与模式进链接', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.goto('/mathinsight/basic-functions?f=1%2Fx&mode=parity')
+    await page.waitForSelector('.workspace-shell', { timeout: 15000 })
+
+    await shareButton(page).click()
+    const copied = new URL(await page.evaluate(() => navigator.clipboard.readText()))
+    expect(copied.pathname).toBe('/mathinsight/basic-functions')
+    expect(copied.searchParams.get('f')).toBe('1/x')
+    expect(copied.searchParams.get('mode')).toBe('parity')
+  })
+
+  test('预备知识页：数列的种类与公比进链接', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.goto('/mathinsight/sequences?kind=geometric&q=0.25')
+    await page.waitForSelector('.workspace-shell', { timeout: 15000 })
+
+    await shareButton(page).click()
+    const copied = new URL(await page.evaluate(() => navigator.clipboard.readText()))
+    expect(copied.pathname).toBe('/mathinsight/sequences')
+    expect(copied.searchParams.get('kind')).toBe('geometric')
+    expect(copied.searchParams.get('q')).toBe('0.25')
+  })
+
   test('没接分享状态的页面不显示按钮', async ({ page }) => {
     await page.goto('/mathinsight/manim')
     await page.waitForSelector('.detail-page', { timeout: 10000 })

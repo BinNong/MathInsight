@@ -23,11 +23,29 @@ export const TOPIC_CONCEPTS: Record<string, string[]> = {
   'deriv-calc': ['derivative-definition', 'derivative-rules', 'higher-derivatives', 'differential'],
   'deriv-app': ['mean-value-theorem', 'function-analysis', 'lhopital', 'curvature'],
   'integral-indef': ['indefinite-integral', 'integration-techniques'],
-  'integral-def': ['definite-integral', 'fundamental-theorem', 'riemann-sum', 'numerical-integration', 'improper-integral'],
+  'integral-def': [
+    'definite-integral',
+    'fundamental-theorem',
+    'riemann-sum',
+    'numerical-integration',
+    'improper-integral',
+  ],
   series: ['series', 'power-series', 'taylor'],
-  'matrix-basics': ['matrices', 'determinants', 'linear-systems', 'determinant-geometry', 'vectors'],
+  'matrix-basics': [
+    'matrices',
+    'determinants',
+    'linear-systems',
+    'determinant-geometry',
+    'vectors',
+  ],
   'linear-systems': ['linear-systems', 'vector-spaces', 'matrices'],
-  eigenvalues: ['eigenvalues', 'eigenvectors', 'quadratic-forms', 'characteristic-polynomial', 'diagonalization'],
+  eigenvalues: [
+    'eigenvalues',
+    'eigenvectors',
+    'quadratic-forms',
+    'characteristic-polynomial',
+    'diagonalization',
+  ],
   'probability-basics': ['probability-basics', 'random-variables', 'monte-carlo'],
   distributions: ['distributions', 'expectation-variance', 'covariance-correlation'],
   'central-limit': ['central-limit-theorem', 'law-of-large-numbers'],
@@ -53,12 +71,22 @@ export const TOPIC_CONCEPTS: Record<string, string[]> = {
     'conservative-field',
     'path-independence',
   ],
-  'vector-space': ['matrix-rank', 'linear-dependence', 'linear-transformation', 'basis-dimension', 'vector-spaces'],
+  'vector-space': [
+    'matrix-rank',
+    'linear-dependence',
+    'linear-transformation',
+    'basis-dimension',
+    'vector-spaces',
+  ],
   'orthogonal-svd': ['orthogonality', 'symmetric-matrix', 'svd'],
   'conditional-probability': ['conditional-probability', 'bayes', 'independence'],
   estimation: ['parameter-estimation', 'sampling-distribution', 'confidence-interval'],
   'regression-anova': ['regression', 'anova'],
   'markov-chain': ['markov-chain'],
+  'basic-functions': ['functions'],
+  trigonometry: ['trigonometry'],
+  'exp-log': ['exponential-log'],
+  sequences: ['sequences'],
 }
 
 /** 知识图谱概念 id → 题库主题（反向索引，自动构建） */
@@ -95,7 +123,27 @@ export const TOPIC_ROUTES: Record<string, string> = {
   'vector-calculus': '/vector-field',
   'vector-space': '/linear-systems',
   'conditional-probability': '/bayes',
-  estimation: '/hypothesis-test',
+  estimation: '/confidence-interval',
+  'fourier-series': '/fourier-series',
+  'orthogonal-svd': '/svd',
+  'regression-anova': '/regression-anova',
+  'markov-chain': '/markov-chain',
+  'basic-functions': '/basic-functions',
+  trigonometry: '/trigonometry',
+  'exp-log': '/exp-log',
+  sequences: '/sequences',
+}
+
+/**
+ * 同一题库主题下、另有专属可视化页面的概念。
+ * 例如曲率的题目在「导数应用」主题里，但曲率有自己的实验页，练习页会多给一个入口。
+ */
+export const TOPIC_EXTRA_ROUTES: Record<string, { label: string; route: string }[]> = {
+  'deriv-app': [{ label: '曲率与曲率半径', route: '/curvature' }],
+  eigenvalues: [{ label: '相似对角化', route: '/diagonalization' }],
+  distributions: [{ label: '协方差与相关系数', route: '/covariance' }],
+  ode: [{ label: '二阶常系数线性微分方程', route: '/second-order-ode' }],
+  'orthogonal-svd': [{ label: '正交化与谱定理', route: '/orthogonality' }],
 }
 
 export interface ConceptMastery {
@@ -122,9 +170,7 @@ export function conceptMastery(
     correct += p.correct
     p.wrong.forEach((w) => wrongIds.add(w))
   }
-  const level = masteryLevel(
-    answered > 0 ? { answered, correct, wrong: [...wrongIds] } : undefined
-  )
+  const level = masteryLevel(answered > 0 ? { answered, correct, wrong: [...wrongIds] } : undefined)
   return {
     level,
     answered,
@@ -135,7 +181,10 @@ export function conceptMastery(
 }
 
 /** 主题自身掌握度（带等级与正确率） */
-export function topicMastery(topicId: string, topics: Record<string, TopicProgress>): ConceptMastery {
+export function topicMastery(
+  topicId: string,
+  topics: Record<string, TopicProgress>
+): ConceptMastery {
   const p = topics[topicId]
   const answered = p?.answered ?? 0
   const correct = p?.correct ?? 0
@@ -163,8 +212,7 @@ export function weakTopics(topics: Record<string, TopicProgress>, limit = 3): We
     .filter((item) => item.mastery.answered >= 2 && item.mastery.accuracy < 0.7)
     .sort(
       (a, b) =>
-        b.mastery.wrong * (1 - b.mastery.accuracy) -
-        a.mastery.wrong * (1 - a.mastery.accuracy)
+        b.mastery.wrong * (1 - b.mastery.accuracy) - a.mastery.wrong * (1 - a.mastery.accuracy)
     )
     .slice(0, limit)
     .map((item) => ({ ...item, route: TOPIC_ROUTES[item.topic.id] || '/knowledge-map' }))

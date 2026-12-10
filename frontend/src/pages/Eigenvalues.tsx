@@ -1,4 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { Annotations, DataTitle, Layout, PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import PageHeader from '../components/PageHeader'
 import ControlPanel from '../components/ControlPanel'
@@ -45,6 +47,28 @@ interface Preset {
   m: Mat2
   v: Vec2
   desc: string
+}
+
+/**
+ * 一条曲线的描述。只写本页真正用到的字段，避免 any。
+ */
+interface Trace {
+  x?: number[]
+  y?: number[]
+  type?: 'scatter'
+  mode?: 'lines' | 'markers'
+  name?: string
+  line?: { color?: string; width?: number; dash?: 'solid' | 'dot' | 'dash' }
+  marker?: {
+    color?: string
+    size?: number
+    symbol?: string
+    line?: { color?: string; width?: number }
+    opacity?: number | number[]
+  }
+  hoverinfo?: string
+  hovertemplate?: string
+  showlegend?: boolean
 }
 
 /**
@@ -391,11 +415,14 @@ export default function Eigenvalues() {
     setProgress(value)
   }
 
-  const handleRelayout = useCallback((event: any) => {
-    const next = readViewRange(event, viewRange)
-    if (next === 'reset') setViewRange(null)
-    else if (next) setViewRange(next)
-  }, [viewRange])
+  const handleRelayout = useCallback(
+    (event: PlotRelayoutEvent) => {
+      const next = readViewRange(event as unknown as Record<string, unknown>, viewRange)
+      if (next === 'reset') setViewRange(null)
+      else if (next) setViewRange(next)
+    },
+    [viewRange]
+  )
 
   // 特征值、特征向量与可对角化信息（由矩阵本身算出，不写死）
   const eigenInfos = useMemo(() => analyzeEigen(matrix), [matrix])
@@ -431,14 +458,11 @@ export default function Eigenvalues() {
   const movingVector = useMemo<Vec2 | null>(() => {
     const { v, av } = vectorInfo
     if (!av) return null
-    return [
-      (1 - progress) * v[0] + progress * av[0],
-      (1 - progress) * v[1] + progress * av[1],
-    ]
+    return [(1 - progress) * v[0] + progress * av[0], (1 - progress) * v[1] + progress * av[1]]
   }, [vectorInfo, progress])
 
-  const plotData: any[] = []
-  const annotations: any[] = []
+  const plotData: Trace[] = []
+  const annotations: Array<Partial<Annotations>> = []
 
   if (data) {
     const [[a, b], [c, d]] = matrix
@@ -608,7 +632,12 @@ export default function Eigenvalues() {
         type: 'scatter',
         mode: 'markers',
         name: 'Av',
-        marker: { color: AZURITE, size: 10, symbol: 'square', line: { color: '#ffffff', width: 1.5 } },
+        marker: {
+          color: AZURITE,
+          size: 10,
+          symbol: 'square',
+          line: { color: '#ffffff', width: 1.5 },
+        },
         hovertemplate: `Av = (%{x:.3f}, %{y:.3f})<extra>变换后的像</extra>`,
         showlegend: false,
       })
@@ -691,7 +720,12 @@ export default function Eigenvalues() {
         type: 'scatter',
         mode: 'markers',
         name: 'w(t)',
-        marker: { color: CINNABAR, size: 12, symbol: 'circle', line: { color: '#ffffff', width: 2 } },
+        marker: {
+          color: CINNABAR,
+          size: 12,
+          symbol: 'circle',
+          line: { color: '#ffffff', width: 2 },
+        },
         hovertemplate: `w(t) = (%{x:.3f}, %{y:.3f})<extra>当前向量</extra>`,
         showlegend: false,
       })
@@ -733,23 +767,23 @@ export default function Eigenvalues() {
     }
   }, [data, matrix])
 
-  const layout: any = data
+  const layout: Partial<Layout> = data
     ? {
         // uirevision：重新取数时保留用户的缩放与平移，换矩阵时才重新自动定标
         uirevision: 'eigen-' + matrixKey,
         xaxis: axisWithView(
           {
-            title: 'x',
+            title: 'x' as unknown as Partial<DataTitle>,
             zeroline: true,
             showspikes: false,
-            scaleanchor: 'y',
+            scaleanchor: 'y' as const,
             scaleratio: 1,
-            constrain: 'domain',
+            constrain: 'domain' as const,
           },
           viewRange?.x ?? defaultView?.x
         ),
         yaxis: axisWithView(
-          { title: 'y', zeroline: true, showspikes: false },
+          { title: 'y' as unknown as Partial<DataTitle>, zeroline: true, showspikes: false },
           viewRange?.y ?? defaultView?.y
         ),
         showlegend: false,
@@ -768,8 +802,7 @@ export default function Eigenvalues() {
     const disc = tr * tr - 4 * det
     const { v, av, ratio, angleDeg, isEigen } = vectorInfo
 
-    const discText =
-      disc > EPS ? '两个不同实根' : disc < -EPS ? '一对共轭复根' : '重根'
+    const discText = disc > EPS ? '两个不同实根' : disc < -EPS ? '一对共轭复根' : '重根'
     const discCls = disc > EPS ? 'ok' : disc < -EPS ? 'bad' : ''
 
     const realInfos = eigenInfos.filter((info) => info.isReal)
@@ -884,9 +917,7 @@ export default function Eigenvalues() {
       <div className="viz-readout" aria-label="特征值与特征向量的实时读数">
         <div className="viz-readout-head">
           <span className="viz-readout-title">特征值与特征向量</span>
-          <span className="viz-readout-formula">
-            Av = λv ⟺ det(A − λI) = 0
-          </span>
+          <span className="viz-readout-formula">Av = λv ⟺ det(A − λI) = 0</span>
         </div>
         {rows.map((row) => (
           <Fragment key={row.side}>
@@ -926,8 +957,8 @@ export default function Eigenvalues() {
         backLabel="返回线性代数"
       />
       <p className="experiment-lead">
-        大多数向量在矩阵变换下会改变方向，但特征向量只被拉伸或压缩：Av =
-        λv。播放下面的动画，看向量 v 从起点一路走到它的像 Av；虚线是特征方向，
+        大多数向量在矩阵变换下会改变方向，但特征向量只被拉伸或压缩：Av = λv。播放下面的动画，看向量
+        v 从起点一路走到它的像 Av；虚线是特征方向，
         菱形是特征向量被变换后的位置。也可以预设里的反例看看条件不成立时会怎样。
       </p>
 
@@ -1058,7 +1089,7 @@ export default function Eigenvalues() {
                   {renderReadout()}
                   <div className="visualization-plot-wrapper">
                     <Plot
-                      data={plotData}
+                      data={plotData as unknown as PlotParams['data']}
                       layout={layout}
                       config={{ responsive: true, scrollZoom: true }}
                       onRelayout={handleRelayout}
@@ -1144,9 +1175,7 @@ export default function Eigenvalues() {
                   <div className="info-item">
                     <span>转角</span>
                     <span>
-                      {vectorInfo.angleDeg === null
-                        ? '—'
-                        : `${fmt(vectorInfo.angleDeg, 2)}°`}
+                      {vectorInfo.angleDeg === null ? '—' : `${fmt(vectorInfo.angleDeg, 2)}°`}
                     </span>
                   </div>
                   <div className="info-item">
@@ -1156,12 +1185,13 @@ export default function Eigenvalues() {
                 </div>
                 {vectorInfo.isEigen ? (
                   <p className="viz-note">
-                    v 与 Av 共线（转角 0° 或 180°），说明 v 是特征向量：变换只改变它的长度，不改变它所在的直线。
+                    v 与 Av 共线（转角 0° 或 180°），说明 v
+                    是特征向量：变换只改变它的长度，不改变它所在的直线。
                   </p>
                 ) : (
                   <p className="viz-note">
-                    v 与 Av 不共线（转角 {fmt(vectorInfo.angleDeg ?? 0, 2)}°），v 被转走了，所以它不是特征向量。
-                    把 v 调到某条虚线方向上，就能看到方向不再改变。
+                    v 与 Av 不共线（转角 {fmt(vectorInfo.angleDeg ?? 0, 2)}°），v
+                    被转走了，所以它不是特征向量。 把 v 调到某条虚线方向上，就能看到方向不再改变。
                   </p>
                 )}
               </CollapsibleSection>
@@ -1174,8 +1204,8 @@ export default function Eigenvalues() {
                   <br />
                   <span style={{ color: CINNABAR }}>●</span> 动画中的向量 w(t) = (1−t)v + t·Av
                   <br />
-                  <span style={{ color: INDIGO }}>◯</span>{' '}
-                  变换后的单位圆（椭圆）：面积是原来的 |det A| 倍
+                  <span style={{ color: INDIGO }}>◯</span> 变换后的单位圆（椭圆）：面积是原来的 |det
+                  A| 倍
                   <br />
                   <span style={{ color: MALACHITE }}>┄</span> 特征方向 1（虚线）
                   <br />
@@ -1183,8 +1213,7 @@ export default function Eigenvalues() {
                   <br />
                   <span style={{ color: MALACHITE }}>◆</span> 特征向量的像 λv（菱形）
                   <br />
-                  <span style={{ color: INK_2 }}>◜</span>{' '}
-                  转角弧：v 被转过的角度
+                  <span style={{ color: INK_2 }}>◜</span> 转角弧：v 被转过的角度
                 </p>
               </CollapsibleSection>
             </>

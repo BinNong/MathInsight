@@ -30,7 +30,12 @@ test.describe('学习工作台', () => {
 
   test('学科卡支持键盘进入，未知路由和学科有反馈', async ({ page }) => {
     await page.goto('/mathinsight/')
-    await page.locator('.subject-card').first().focus()
+    // 按学科名定位：「预备知识」排在微积分前面，用 .first() 会聚焦到它
+    const calculusCard = page
+      .locator('.subject-card')
+      .filter({ has: page.getByRole('heading', { name: '微积分', exact: true }) })
+    await expect(calculusCard).toHaveCount(1)
+    await calculusCard.focus()
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/subject\/calculus$/)
     await expect(page.getByRole('heading', { name: '微积分', exact: true })).toBeVisible()

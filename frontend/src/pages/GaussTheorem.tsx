@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Camera, Layout, PlotData, Scene, SceneAxis } from 'plotly.js'
 import Plot from '../components/Plot'
 import { vectorFieldApi, GaussSolidPreset, GaussTheoremData, SolidType } from '../services/api'
 import PageHeader from '../components/PageHeader'
@@ -63,6 +64,28 @@ const SINGULARITY_RATIO = 1e3
 type SolidKind = 'sphere' | 'cylinder' | 'box' | 'ellipsoid' | 'plane'
 type Orientation = 'outward' | 'inward'
 type Singularity = 'none' | 'blowup' | 'undefined'
+
+/**
+ * plotly 的 Data 类型只描述二维 trace，三维 trace 另有 scene / u / v / w 等字段，
+ * 这里在 PlotData 基础上补齐本页用到的三维字段（不改运行时取值）。
+ */
+type Trace3D = Partial<PlotData> & {
+  scene?: string
+  u?: number[]
+  v?: number[]
+  w?: number[]
+  color?: string
+  sizemode?: 'scaled' | 'absolute'
+  sizeref?: number
+}
+
+/** plotly 的 Camera 类型没有声明 uirevision，而本页用它锁住用户旋转之后的视角 */
+type PageCamera = Partial<Camera> & { uirevision?: string }
+type PageScene = Partial<Scene> & { camera?: PageCamera }
+type PageLayout = Omit<Partial<Layout>, 'scene' | 'scene2'> & {
+  scene?: PageScene
+  scene2?: PageScene
+}
 
 interface GaussState {
   P: string
@@ -529,7 +552,14 @@ function divergenceAt(
   return dPdx + dQdy + dRdz
 }
 
-function fieldMagnitude(fp: ExprNode, fq: ExprNode, fr: ExprNode, x: number, y: number, z: number): number {
+function fieldMagnitude(
+  fp: ExprNode,
+  fq: ExprNode,
+  fr: ExprNode,
+  x: number,
+  y: number,
+  z: number
+): number {
   const p = fp({ x, y, z })
   const q = fq({ x, y, z })
   const r = fr({ x, y, z })
@@ -651,7 +681,11 @@ function buildFaces(kind: SolidKind, p: SolidParams, n: number): FaceSampler[] {
     const v = axis(n, 0, 2 * Math.PI)
     const point = (i: number, j: number): [number, number, number] => {
       const su = Math.sin(u.values[i])
-      return [a * su * Math.cos(v.values[j]), b * su * Math.sin(v.values[j]), c * Math.cos(u.values[i])]
+      return [
+        a * su * Math.cos(v.values[j]),
+        b * su * Math.sin(v.values[j]),
+        c * Math.cos(u.values[i]),
+      ]
     }
     return [
       {
@@ -703,11 +737,13 @@ function buildFaces(kind: SolidKind, p: SolidParams, n: number): FaceSampler[] {
     ]
     const diskRho = axis(n, 0, p.radius)
     const diskTheta = axis(n, 0, 2 * Math.PI)
-    const diskPoint = (top: boolean) => (i: number, j: number): [number, number, number] => [
-      diskRho.values[i] * Math.cos(diskTheta.values[j]),
-      diskRho.values[i] * Math.sin(diskTheta.values[j]),
-      top ? h / 2 : -h / 2,
-    ]
+    const diskPoint =
+      (top: boolean) =>
+      (i: number, j: number): [number, number, number] => [
+        diskRho.values[i] * Math.cos(diskTheta.values[j]),
+        diskRho.values[i] * Math.sin(diskTheta.values[j]),
+        top ? h / 2 : -h / 2,
+      ]
     const topPoint = diskPoint(true)
     const bottomPoint = diskPoint(false)
     return [
@@ -805,7 +841,8 @@ function buildFaces(kind: SolidKind, p: SolidParams, n: number): FaceSampler[] {
     specs.forEach((spec, index) => {
       const u = axis(n, spec.uRange[0], spec.uRange[1])
       const v = axis(n, spec.vRange[0], spec.vRange[1])
-      const point = (i: number, j: number): [number, number, number] => spec.fixed(u.values[i], v.values[j])
+      const point = (i: number, j: number): [number, number, number] =>
+        spec.fixed(u.values[i], v.values[j])
       faces.push({
         name: spec.name,
         rows: n,
@@ -876,8 +913,7 @@ function buildVolumeSampler(kind: SolidKind, p: SolidParams, m: number): VolumeS
         // 由单位球按 (a, b, c) 仿射伸缩得到，体积元的雅可比带 a·b·c
         return a * b * c * s * s * Math.sin(phi.values[j])
       },
-      radius: (x, y, z) =>
-        Math.sqrt((x / a) ** 2 + (y / b) ** 2 + (z / c) ** 2),
+      radius: (x, y, z) => Math.sqrt((x / a) ** 2 + (y / b) ** 2 + (z / c) ** 2),
     }
   }
 
@@ -916,8 +952,7 @@ function buildVolumeSampler(kind: SolidKind, p: SolidParams, m: number): VolumeS
     depthWeights: zAxis.weights,
     point: (i, j, k) => [xAxis.values[i], yAxis.values[j], zAxis.values[k]],
     jacobian: () => 1,
-    radius: (x, y, z) =>
-      Math.max(Math.abs(x) / p.boxX, Math.abs(y) / p.boxY, Math.abs(z) / p.boxZ),
+    radius: (x, y, z) => Math.max(Math.abs(x) / p.boxX, Math.abs(y) / p.boxY, Math.abs(z) / p.boxZ),
   }
 }
 
@@ -934,16 +969,16 @@ function regionVolume(kind: SolidKind, p: SolidParams): number {
 function isInside(kind: SolidKind, p: SolidParams, x: number, y: number, z: number): boolean {
   if (kind === 'sphere') return x * x + y * y + z * z <= p.radius * p.radius + 1e-12
   if (kind === 'ellipsoid') {
-    return (
-      (x / p.ellipsoidA) ** 2 + (y / p.ellipsoidB) ** 2 + (z / p.ellipsoidC) ** 2 <= 1 + 1e-12
-    )
+    return (x / p.ellipsoidA) ** 2 + (y / p.ellipsoidB) ** 2 + (z / p.ellipsoidC) ** 2 <= 1 + 1e-12
   }
   if (kind === 'cylinder') {
     return x * x + y * y <= p.radius * p.radius + 1e-12 && Math.abs(z) <= p.height / 2 + 1e-12
   }
   if (kind === 'box') {
     return (
-      Math.abs(x) <= p.boxX + 1e-12 && Math.abs(y) <= p.boxY + 1e-12 && Math.abs(z) <= p.boxZ + 1e-12
+      Math.abs(x) <= p.boxX + 1e-12 &&
+      Math.abs(y) <= p.boxY + 1e-12 &&
+      Math.abs(z) <= p.boxZ + 1e-12
     )
   }
   return Math.abs(z - p.planeZ) <= 1e-12 && x * x + y * y <= p.planeRadius * p.planeRadius + 1e-12
@@ -1074,7 +1109,8 @@ function buildLocalModel(
                   divergenceMin = Math.min(divergenceMin, div)
                   divergenceMax = Math.max(divergenceMax, div)
                 }
-                if (Number.isFinite(magnitude)) maxInteriorField = Math.max(maxInteriorField, magnitude)
+                if (Number.isFinite(magnitude))
+                  maxInteriorField = Math.max(maxInteriorField, magnitude)
                 sumW += w
                 sumWX += w * x
                 sumWY += w * y
@@ -1103,7 +1139,14 @@ function buildLocalModel(
   let singularity: Singularity = 'none'
   const probes: Array<[number, number, number]> = [[0, 0, 0]]
   for (const delta of [1e-3, 1e-5]) {
-    probes.push([delta, 0, 0], [-delta, 0, 0], [0, delta, 0], [0, -delta, 0], [0, 0, delta], [0, 0, -delta])
+    probes.push(
+      [delta, 0, 0],
+      [-delta, 0, 0],
+      [0, delta, 0],
+      [0, -delta, 0],
+      [0, 0, delta],
+      [0, 0, -delta]
+    )
   }
   for (const [px, py, pz] of probes) {
     if (!isInside(kind, params, px, py, pz)) continue
@@ -1404,7 +1447,8 @@ export default function GaussTheorem() {
       setDivergenceExpression(expression)
       setConvergence({
         flux: Math.abs(coarse.flux - model.flux) / (Math.abs(model.flux) + 1e-12),
-        volume: Math.abs(coarse.volumeIntegral - model.volumeIntegral) /
+        volume:
+          Math.abs(coarse.volumeIntegral - model.volumeIntegral) /
           (Math.abs(model.volumeIntegral) + 1e-12),
       })
       setLoading(false)
@@ -1527,7 +1571,8 @@ export default function GaussTheorem() {
 
   /** 主数值：后端支持就用后端，否则用页面本地求积 */
   const baseFlux = backend?.gauss_theorem.surface_integral.value ?? local?.flux ?? null
-  const baseVolumeIntegral = backend?.gauss_theorem.volume_integral.value ?? local?.volumeIntegral ?? null
+  const baseVolumeIntegral =
+    backend?.gauss_theorem.volume_integral.value ?? local?.volumeIntegral ?? null
   const orientationSign = applied.orientation === 'inward' ? -1 : 1
   const flux = baseFlux === null ? null : orientationSign * baseFlux
   const volumeIntegral = baseVolumeIntegral
@@ -1555,7 +1600,12 @@ export default function GaussTheorem() {
     if (applied.solidKind === 'plane') {
       return { text: '曲面退化为平面：无内部体积，高斯公式不适用', tone: 'bad' as const }
     }
-    if (flux === null || volumeIntegral === null || !Number.isFinite(flux) || !Number.isFinite(volumeIntegral)) {
+    if (
+      flux === null ||
+      volumeIntegral === null ||
+      !Number.isFinite(flux) ||
+      !Number.isFinite(volumeIntegral)
+    ) {
       return { text: '不可得（数值发散）', tone: 'bad' as const }
     }
     if (relativeDifference !== null && relativeDifference <= MATCH_TOLERANCE) {
@@ -1577,15 +1627,7 @@ export default function GaussTheorem() {
       text: `两式不一致：差 ${show(difference, 4)}（相对差 ${show(relativeDifference, 5)}）`,
       tone: 'bad' as const,
     }
-  }, [
-    local,
-    applied.solidKind,
-    flux,
-    volumeIntegral,
-    difference,
-    relativeDifference,
-    convergence,
-  ])
+  }, [local, applied.solidKind, flux, volumeIntegral, difference, relativeDifference, convergence])
 
   const singularityText = useMemo(() => {
     if (!local) return '不可得'
@@ -1616,9 +1658,9 @@ export default function GaussTheorem() {
 
   // ============ 图表数据 ============
 
-  const traces = useMemo((): any[] => {
+  const traces = useMemo((): Trace3D[] => {
     if (!local) return []
-    const list: any[] = []
+    const list: Trace3D[] = []
     const drawingStride = Math.max(1, Math.floor(local.faces[0]?.rows / 12 || 1))
 
     const faceTrace = (face: FaceSampler, scene: string, opacity: number) => {
@@ -1738,9 +1780,7 @@ export default function GaussTheorem() {
         vx.push(sample.x)
         vy.push(sample.y)
         vz.push(sample.z)
-        colors.push(
-          sample.div > 1e-9 ? CINNABAR : sample.div < -1e-9 ? AZURITE : MALACHITE
-        )
+        colors.push(sample.div > 1e-9 ? CINNABAR : sample.div < -1e-9 ? AZURITE : MALACHITE)
         sizes.push(3 + Math.min(4, Math.abs(sample.div) * 1.5))
       }
       list.push({
@@ -1786,8 +1826,7 @@ export default function GaussTheorem() {
 
     // 取一个通量密度最大的点，把 F·n̂ 写在图上
     const strongest = local.cells.reduce<DrawnCell | null>(
-      (best, cell) =>
-        best === null || Math.abs(cell.flux) > Math.abs(best.flux) ? cell : best,
+      (best, cell) => (best === null || Math.abs(cell.flux) > Math.abs(best.flux) ? cell : best),
       null
     )
     if (strongest) {
@@ -1841,11 +1880,11 @@ export default function GaussTheorem() {
 
   // ============ 图表布局 ============
 
-  const layout = useMemo((): any => {
+  const layout = useMemo((): PageLayout => {
     const bounds = local?.bounds ?? { x: [-1, 1], y: [-1, 1], z: [-1, 1] }
     const scale = local?.scale ?? 1
     const eye = { x: 1.5 * scale, y: -1.7 * scale, z: 1.05 * scale }
-    const axisConfig = (title: string) => ({
+    const axisConfig = (title: string): Partial<SceneAxis> => ({
       title: { text: title, font: { family: PLOT_SERIF, size: 13.5, color: INK_2 }, standoff: 10 },
       backgroundcolor: withAlpha(INK, 0),
       gridcolor: withAlpha(INK, 0.12),
@@ -1919,15 +1958,15 @@ export default function GaussTheorem() {
     const list: string[] = []
     if (!local) return list
     if (backend) {
-      list.push(
-        `通量与三重积分取后端 /vector-field/gauss-theorem 的${backend.solid.name}结果；`
-      )
+      list.push(`通量与三重积分取后端 /vector-field/gauss-theorem 的${backend.solid.name}结果；`)
     } else if (backendSpec) {
       list.push(
         `后端 ${backendSpec.label} 计算未成功（${backendError ?? '未知原因'}），当前数值改用页面本地求积给出。`
       )
     } else {
-      list.push('后端只支持球体、圆柱体与立方体；当前形状的通量与三重积分由页面本地确定性求积给出。')
+      list.push(
+        '后端只支持球体、圆柱体与立方体；当前形状的通量与三重积分由页面本地确定性求积给出。'
+      )
     }
     list.push(
       '曲面网格、外法向、通量密度、散度取值范围与奇点判定全部由页面本地计算：散度用中心差分，积分用梯形法。'
@@ -1941,7 +1980,9 @@ export default function GaussTheorem() {
       )
     }
     if (applied.orientation === 'inward') {
-      list.push('法向已取反：通量整体变号（后端返回的是外法向结果，页面按 −Φ 处理），三重积分不受影响。')
+      list.push(
+        '法向已取反：通量整体变号（后端返回的是外法向结果，页面按 −Φ 处理），三重积分不受影响。'
+      )
     }
     if (applied.solidKind === 'plane') {
       list.push('平面圆盘没有内部体积：三重积分恒为 0，而通量一般不为 0，这时高斯公式并不适用。')
@@ -1989,9 +2030,7 @@ export default function GaussTheorem() {
       <div className="viz-readout" aria-label="高斯定理实时读数">
         <div className="viz-readout-head">
           <span className="viz-readout-title">高斯散度定理 · 左侧通量 / 右侧体积分</span>
-          <span className="viz-readout-formula">
-            ∬_S F·n̂ dS = ∭_V div F dV
-          </span>
+          <span className="viz-readout-formula">∬_S F·n̂ dS = ∭_V div F dV</span>
         </div>
 
         <span className="viz-readout-side" style={{ color: INDIGO }}>
@@ -2014,9 +2053,7 @@ export default function GaussTheorem() {
         <span className="viz-readout-cell">
           {SOLID_LABELS[applied.solidKind]} · 进度 {fmt(progress, 2)}
         </span>
-        <span className="viz-readout-cell">
-          散度范围 {divergenceRangeText}
-        </span>
+        <span className="viz-readout-cell">散度范围 {divergenceRangeText}</span>
 
         <span className="viz-readout-side" style={{ color: MALACHITE }}>
           累计与判定
@@ -2027,9 +2064,7 @@ export default function GaussTheorem() {
         <span className="viz-readout-cell">
           累计体积分 Ψ(p) = <b>{show(accumulated?.volume ?? null)}</b>
         </span>
-        <span className="viz-readout-cell">
-          奇点：{singularityText}
-        </span>
+        <span className="viz-readout-cell">奇点：{singularityText}</span>
       </div>
     )
   }
@@ -2166,9 +2201,7 @@ export default function GaussTheorem() {
                     min="0.1"
                     max="3"
                     value={state.radius}
-                    onChange={(e) =>
-                      handleStateChange('radius', parseFloat(e.target.value) || 1)
-                    }
+                    onChange={(e) => handleStateChange('radius', parseFloat(e.target.value) || 1)}
                   />
                 </div>
               )}
@@ -2183,9 +2216,7 @@ export default function GaussTheorem() {
                       min="0.1"
                       max="2"
                       value={state.radius}
-                      onChange={(e) =>
-                        handleStateChange('radius', parseFloat(e.target.value) || 1)
-                      }
+                      onChange={(e) => handleStateChange('radius', parseFloat(e.target.value) || 1)}
                     />
                   </div>
                   <div className="form-group">
@@ -2196,9 +2227,7 @@ export default function GaussTheorem() {
                       min="0.5"
                       max="4"
                       value={state.height}
-                      onChange={(e) =>
-                        handleStateChange('height', parseFloat(e.target.value) || 2)
-                      }
+                      onChange={(e) => handleStateChange('height', parseFloat(e.target.value) || 2)}
                     />
                   </div>
                 </>
@@ -2309,9 +2338,7 @@ export default function GaussTheorem() {
                       min="-2"
                       max="2"
                       value={state.planeZ}
-                      onChange={(e) =>
-                        handleStateChange('planeZ', parseFloat(e.target.value) || 0)
-                      }
+                      onChange={(e) => handleStateChange('planeZ', parseFloat(e.target.value) || 0)}
                     />
                   </div>
                 </>
@@ -2321,9 +2348,7 @@ export default function GaussTheorem() {
                 <label>法向方向</label>
                 <select
                   value={state.orientation}
-                  onChange={(e) =>
-                    handleStateChange('orientation', e.target.value as Orientation)
-                  }
+                  onChange={(e) => handleStateChange('orientation', e.target.value as Orientation)}
                 >
                   <option value="outward">外法向（默认）</option>
                   <option value="inward">内法向（取反，通量变号）</option>
@@ -2459,7 +2484,9 @@ export default function GaussTheorem() {
                 loading={loading}
                 rightAction={
                   <span
-                    className={'limit-status-badge ' + (status.tone === 'ok' ? 'success' : 'warning')}
+                    className={
+                      'limit-status-badge ' + (status.tone === 'ok' ? 'success' : 'warning')
+                    }
                   >
                     {status.text}
                   </span>
@@ -2469,7 +2496,7 @@ export default function GaussTheorem() {
                   {renderReadout()}
                   <div className="visualization-plot-wrapper">
                     <Plot
-                      data={traces as any[]}
+                      data={traces}
                       layout={layout}
                       config={{ responsive: true, scrollZoom: true }}
                       style={{ width: '100%', height: '100%' }}
@@ -2513,7 +2540,8 @@ export default function GaussTheorem() {
                 <span>{status.text}</span>
               </div>
               <p className="viz-note">
-                判定由实际数值得出：相对差 ≤ {fmt(MATCH_TOLERANCE, 3)} 记为两式一致；区域内出现奇点、或曲面退化为没有内部体积的平面时，高斯公式并不适用。
+                判定由实际数值得出：相对差 ≤ {fmt(MATCH_TOLERANCE, 3)}{' '}
+                记为两式一致；区域内出现奇点、或曲面退化为没有内部体积的平面时，高斯公式并不适用。
               </p>
             </div>
 
@@ -2530,7 +2558,8 @@ export default function GaussTheorem() {
                 <span>{divergenceRangeText}</span>
               </div>
               <p className="viz-note">
-                散度表达式来自后端 /vector-field/curl-divergence-3d；区域内的取值范围由页面本地用中心差分逐点采样得到（不是解析结果）。
+                散度表达式来自后端
+                /vector-field/curl-divergence-3d；区域内的取值范围由页面本地用中心差分逐点采样得到（不是解析结果）。
               </p>
             </div>
 
@@ -2553,7 +2582,8 @@ export default function GaussTheorem() {
                 <span>{singularityText}</span>
               </div>
               <p className="viz-note">
-                闭合曲面 S 包围区域 V。左侧画的是 S 上的通量，右侧画的是 V 内散度的分布；两侧都随「铺开进度」逐步累加，末值应当分别等于上面的 Φ 与 Ψ。
+                闭合曲面 S 包围区域 V。左侧画的是 S 上的通量，右侧画的是 V
+                内散度的分布；两侧都随「铺开进度」逐步累加，末值应当分别等于上面的 Φ 与 Ψ。
               </p>
             </div>
 

@@ -31,7 +31,7 @@ class KnowledgeGraphService:
             "description": "函数概念、定义域、值域、单调性、奇偶性，以及幂函数、指数函数、对数函数、三角函数等基本初等函数。",
             "difficulty": 1,
             "tags": ["函数", "初等函数"],
-            "route": None,
+            "route": "/basic-functions",
             "formula": r"y = f(x)",
         },
         {
@@ -42,7 +42,7 @@ class KnowledgeGraphService:
             "description": "正弦、余弦、正切等三角函数的定义、图像、恒等式与反三角函数。",
             "difficulty": 1,
             "tags": ["三角函数", "反三角函数"],
-            "route": None,
+            "route": "/trigonometry",
             "formula": r"\sin^2 x + \cos^2 x = 1",
         },
         {
@@ -53,7 +53,7 @@ class KnowledgeGraphService:
             "description": "指数函数与对数函数的性质、运算法则及图像特征。",
             "difficulty": 1,
             "tags": ["指数", "对数"],
-            "route": None,
+            "route": "/exp-log",
             "formula": r"a^{\log_a x} = x",
         },
         {
@@ -64,7 +64,7 @@ class KnowledgeGraphService:
             "description": "数列的通项、前 n 项和、等差数列与等比数列。",
             "difficulty": 1,
             "tags": ["数列", "通项"],
-            "route": None,
+            "route": "/sequences",
             "formula": r"a_n = a_1 + (n-1)d",
         },
         # 微积分 - 极限与连续
@@ -725,7 +725,7 @@ class KnowledgeGraphService:
             "description": "曲率刻画曲线在某点处的弯曲程度，由一阶与二阶导数决定；曲率半径是曲率的倒数。",
             "difficulty": 3,
             "tags": ["曲率", "曲率半径", "二阶导数"],
-            "route": None,
+            "route": "/curvature",
             "formula": r"\kappa=\frac{|y''|}{\left(1+y'^2\right)^{3/2}}",
         },
         {
@@ -747,7 +747,7 @@ class KnowledgeGraphService:
             "description": "把周期函数展开成三角函数项级数；系数由一个周期上的积分给出，展开在间断点处收敛到左右极限的均值。",
             "difficulty": 3,
             "tags": ["傅里叶", "三角级数", "周期函数"],
-            "route": None,
+            "route": "/fourier-series",
             "formula": r"f(x)=\frac{a_0}{2}+\sum_{n=1}^{\infty}\left(a_n\cos nx+b_n\sin nx\right)",
         },
         {
@@ -769,7 +769,7 @@ class KnowledgeGraphService:
             "description": "由特征方程的根写出通解：实根、复根与重根对应不同的解形式；非齐次项用待定系数法。",
             "difficulty": 3,
             "tags": ["二阶方程", "特征方程", "待定系数法"],
-            "route": None,
+            "route": "/second-order-ode",
             "formula": r"y''+py'+qy=0",
         },
         # ---- 补充：线性代数 ----
@@ -825,7 +825,7 @@ class KnowledgeGraphService:
             "description": "内积为零即正交；施密特正交化把线性无关组化为标准正交组，正交矩阵保持长度与夹角。",
             "difficulty": 3,
             "tags": ["正交", "施密特正交化", "标准正交基"],
-            "route": None,
+            "route": "/orthogonality",
             "formula": r"\langle\alpha,\beta\rangle=0",
         },
         {
@@ -847,7 +847,7 @@ class KnowledgeGraphService:
             "description": "当矩阵有 n 个线性无关特征向量时可相似于对角矩阵；此时高次幂与矩阵函数都容易计算。",
             "difficulty": 3,
             "tags": ["对角化", "相似", "矩阵幂"],
-            "route": None,
+            "route": "/diagonalization",
             "formula": r"P^{-1}AP=\Lambda",
         },
         {
@@ -858,7 +858,7 @@ class KnowledgeGraphService:
             "description": "实对称矩阵的特征值全为实数，且存在正交矩阵把它对角化；二次型因此可以正交化为标准形。",
             "difficulty": 3,
             "tags": ["实对称矩阵", "谱定理", "正交对角化"],
-            "route": None,
+            "route": "/orthogonality",
             "formula": r"A=Q\Lambda Q^{T}",
         },
         {
@@ -869,7 +869,7 @@ class KnowledgeGraphService:
             "description": "任意矩阵都可分解为两个正交矩阵与一个对角矩阵之积；奇异值是 AᵀA 特征值的平方根。",
             "difficulty": 3,
             "tags": ["奇异值", "SVD", "低秩近似"],
-            "route": None,
+            "route": "/svd",
             "formula": r"A=U\Sigma V^{T}",
         },
         # ---- 补充：概率统计 ----
@@ -914,7 +914,7 @@ class KnowledgeGraphService:
             "description": "协方差刻画两个随机变量偏离各自均值的同步程度；相关系数把它标准化到 [−1, 1]。",
             "difficulty": 2,
             "tags": ["协方差", "相关系数", "不相关"],
-            "route": None,
+            "route": "/covariance",
             "formula": r"\rho_{XY}=\frac{\operatorname{Cov}(X,Y)}{\sqrt{D(X)D(Y)}}",
         },
         {
@@ -936,7 +936,7 @@ class KnowledgeGraphService:
             "description": "用样本构造一个随机区间，使其以给定置信水平覆盖未知参数；置信水平是区间的覆盖率而不是参数的概率。",
             "difficulty": 3,
             "tags": ["置信区间", "置信水平", "区间估计"],
-            "route": None,
+            "route": "/confidence-interval",
             "formula": r"\bar X\pm t_{\alpha/2}\frac{S}{\sqrt{n}}",
         },
         {
@@ -947,7 +947,7 @@ class KnowledgeGraphService:
             "description": "用最小二乘法拟合变量之间的线性关系，并检验回归系数是否显著不为零。",
             "difficulty": 3,
             "tags": ["回归", "最小二乘", "决定系数"],
-            "route": None,
+            "route": "/regression-anova",
             "formula": r"\hat y=\hat a+\hat b x",
         },
         {
@@ -958,7 +958,7 @@ class KnowledgeGraphService:
             "description": "把总变异分解为组间与组内两部分，用 F 统计量判断多个总体均值是否有显著差异。",
             "difficulty": 3,
             "tags": ["方差分析", "F 统计量", "组间组内"],
-            "route": None,
+            "route": "/regression-anova",
             "formula": r"F=\frac{MS_B}{MS_E}",
         },
         {
@@ -969,7 +969,7 @@ class KnowledgeGraphService:
             "description": "未来状态只依赖当前状态的随机过程；转移概率矩阵的幂给出多步转移概率与平稳分布。",
             "difficulty": 3,
             "tags": ["马尔可夫链", "转移矩阵", "平稳分布"],
-            "route": None,
+            "route": "/markov-chain",
             "formula": r"P(X_{n+1}=j\mid X_n=i)=p_{ij}",
         },
     ]
@@ -1107,6 +1107,42 @@ class KnowledgeGraphService:
 
     # 概念到已存在可视化页面的补充映射（route 已含主要链接，此处做扩展）
     VISUALIZATION_LINKS: dict[str, list[dict[str, str]]] = {
+        "regression": [
+            {"label": "回归分析与方差分析可视化", "path": "/regression-anova"},
+        ],
+        "anova": [
+            {"label": "回归分析与方差分析可视化", "path": "/regression-anova"},
+        ],
+        "second-order-ode": [
+            {"label": "二阶常系数线性微分方程可视化", "path": "/second-order-ode"},
+        ],
+        "covariance-correlation": [
+            {"label": "协方差与相关系数可视化", "path": "/covariance"},
+        ],
+        "fourier-series": [
+            {"label": "傅里叶级数可视化", "path": "/fourier-series"},
+        ],
+        "curvature": [
+            {"label": "曲率与曲率半径可视化", "path": "/curvature"},
+        ],
+        "orthogonality": [
+            {"label": "施密特正交化与谱定理可视化", "path": "/orthogonality"},
+        ],
+        "symmetric-matrix": [
+            {"label": "施密特正交化与谱定理可视化", "path": "/orthogonality"},
+        ],
+        "diagonalization": [
+            {"label": "相似对角化可视化", "path": "/diagonalization"},
+        ],
+        "markov-chain": [
+            {"label": "马尔可夫链可视化", "path": "/markov-chain"},
+        ],
+        "svd": [
+            {"label": "奇异值分解（SVD）可视化", "path": "/svd"},
+        ],
+        "confidence-interval": [
+            {"label": "置信区间与覆盖率可视化", "path": "/confidence-interval"},
+        ],
         "limit-function": [
             {"label": "ε-δ 极限可视化", "path": "/limit"},
         ],

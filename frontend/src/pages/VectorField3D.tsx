@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+// plotly 的 Axis.title 类型只声明了对象形式（Partial<DataTitle>），页面里用的却是 plotly
+// 同样支持的字符串简写；下面的断言只影响类型，运行时取值不变。
+import type { Annotations, DataTitle, Layout, PlotData } from 'plotly.js'
 import Plot from '../components/Plot'
 import {
   vectorFieldApi,
@@ -34,6 +37,23 @@ import { isNumberRecord, parseJsonParam, useShareState } from '../lib/shareState
 // ============ 常量定义 ============
 
 type Vec3 = [number, number, number]
+
+/**
+ * plotly 的 Data 类型只描述二维 trace，三维 trace 另有 scene / u / v / w 等字段，
+ * 这里在 PlotData 基础上补齐本页用到的三维字段（不改运行时取值）。
+ */
+type Trace3D = Partial<PlotData> & {
+  scene?: string
+  u?: number[]
+  v?: number[]
+  w?: number[]
+}
+
+/** 三维场景里的标注还需要 z / zref，plotly 的 Annotations 类型没有声明 */
+type SceneAnnotation = Partial<Annotations> & {
+  z?: number | string
+  zref?: string
+}
 
 /** 后端预设不可用时的兜底列表 */
 const DEFAULT_3D_PRESETS: VectorField3DPreset[] = [
@@ -89,8 +109,7 @@ const TEACHING_PRESETS: VectorField3DPreset[] = [
   {
     id: 'teaching_singular',
     name: '奇点 · 径向单位场',
-    description:
-      'F = (x, y, z)/r，r = √(x²+y²+z²)：原点处无定义，流线走到奇点就被截断',
+    description: 'F = (x, y, z)/r，r = √(x²+y²+z²)：原点处无定义，流线走到奇点就被截断',
     P: 'x/sqrt(x**2+y**2+z**2)',
     Q: 'y/sqrt(x**2+y**2+z**2)',
     R: 'z/sqrt(x**2+y**2+z**2)',
@@ -133,7 +152,7 @@ const ANIMATION_DURATION_MS = 9000
 const STOKES_SAMPLES = 96
 
 /** 场景内标注的坐标引用：必须同时给出 x / y / z，标注才会贴在三维场景上 */
-const SCENE_REF = { xref: 'x', yref: 'y', zref: 'z' }
+const SCENE_REF = { xref: 'x', yref: 'y', zref: 'z' } as const
 
 // ============ 工具函数 ============
 
@@ -174,13 +193,7 @@ function pushSegment(buffer: LineBuffer, a: Vec3, b: Vec3) {
 }
 
 /** 画一支箭头：杆 + 两根倒刺（方向由 dir 给出，dir 应为单位向量） */
-function pushArrow(
-  buffer: LineBuffer,
-  origin: Vec3,
-  dir: Vec3,
-  length: number,
-  headSize: number
-) {
+function pushArrow(buffer: LineBuffer, origin: Vec3, dir: Vec3, length: number, headSize: number) {
   if (!(length > 1e-9)) return
   const end: Vec3 = [
     origin[0] + dir[0] * length,
@@ -511,7 +524,9 @@ export default function VectorField3D() {
   const fetchVectorField = useCallback(async () => {
     if (!fieldExprOk) {
       setVectorFieldData(null)
-      setError('向量场表达式无法解析：P、Q、R 只能包含数字、x / y / z 与四则运算、幂、括号等数学符号')
+      setError(
+        '向量场表达式无法解析：P、Q、R 只能包含数字、x / y / z 与四则运算、幂、括号等数学符号'
+      )
       setLoading(false)
       setIsUpdating(false)
       return
@@ -579,15 +594,7 @@ export default function VectorField3D() {
     } catch {
       setCurlDivergenceData(null)
     }
-  }, [
-    fieldExprOk,
-    state.P,
-    state.Q,
-    state.R,
-    state.curlPointX,
-    state.curlPointY,
-    state.curlPointZ,
-  ])
+  }, [fieldExprOk, state.P, state.Q, state.R, state.curlPointX, state.curlPointY, state.curlPointZ])
 
   // 流线初值：自动撒点或手写
   const streamlineRequest = useMemo<ParsedStartPoints>(() => {
@@ -633,15 +640,21 @@ export default function VectorField3D() {
         setStreamlineData(response)
       } else {
         setStreamlineData(null)
-        setError(
-          friendlyError(response.error, '流线计算失败：请检查向量场表达式与初值是否合适')
-        )
+        setError(friendlyError(response.error, '流线计算失败：请检查向量场表达式与初值是否合适'))
       }
     } catch {
       setStreamlineData(null)
       setError('无法连接到服务器，请确认后端已启动')
     }
-  }, [streamlineRequest, fieldExprOk, state.P, state.Q, state.R, state.streamlineTimeSpan, state.streamlineDirection])
+  }, [
+    streamlineRequest,
+    fieldExprOk,
+    state.P,
+    state.Q,
+    state.R,
+    state.streamlineTimeSpan,
+    state.streamlineDirection,
+  ])
 
   // 初始化与参数变化时取数
   useEffect(() => {
@@ -707,10 +720,7 @@ export default function VectorField3D() {
     }))
   }, [])
 
-  const update = <K extends keyof VectorField3DState>(
-    key: K,
-    value: VectorField3DState[K]
-  ) => {
+  const update = <K extends keyof VectorField3DState>(key: K, value: VectorField3DState[K]) => {
     setState((prev) => ({ ...prev, [key]: value }))
   }
 
@@ -805,7 +815,12 @@ export default function VectorField3D() {
   const arrowSamples = useMemo(() => {
     const vf = vectorFieldData?.vector_field
     const shape = gridShape
-    if (!vf || !shape) return { samples: [] as Array<{ pos: Vec3; vec: Vec3; mag: number }>, step: 1, limited: false }
+    if (!vf || !shape)
+      return {
+        samples: [] as Array<{ pos: Vec3; vec: Vec3; mag: number }>,
+        step: 1,
+        limited: false,
+      }
     const gx = vf.grid_x
     const gy = vf.grid_y
     const gz = vf.grid_z
@@ -813,7 +828,11 @@ export default function VectorField3D() {
     const gv = vf.grid_v
     const gw = vf.grid_w
     if (!gx || !gy || !gz || !gu || !gv || !gw) {
-      return { samples: [] as Array<{ pos: Vec3; vec: Vec3; mag: number }>, step: 1, limited: false }
+      return {
+        samples: [] as Array<{ pos: Vec3; vec: Vec3; mag: number }>,
+        step: 1,
+        limited: false,
+      }
     }
     const wanted = Math.max(1, Math.round(state.arrowDensity))
     const countAt = (step: number) =>
@@ -839,18 +858,18 @@ export default function VectorField3D() {
     const shape = gridShape
     if (!shape) return 0
     const step = Math.max(1, Math.round(state.arrowDensity))
-    return (
-      Math.ceil(shape.nx / step) * Math.ceil(shape.ny / step) * Math.ceil(shape.nz / step)
-    )
+    return Math.ceil(shape.nx / step) * Math.ceil(shape.ny / step) * Math.ceil(shape.nz / step)
   }, [gridShape, state.arrowDensity])
 
   // 散度着色层：节点按散度值上色
   const divergenceNodes = useMemo(() => {
-    if (!state.showDivergenceField) return { points: [] as Vec3[], values: [] as number[], min: 0, max: 0 }
+    if (!state.showDivergenceField)
+      return { points: [] as Vec3[], values: [] as number[], min: 0, max: 0 }
     const vf = vectorFieldData?.vector_field
     const divergence = vectorFieldData?.divergence?.values
     const shape = gridShape
-    if (!vf || !divergence || !shape) return { points: [] as Vec3[], values: [] as number[], min: 0, max: 0 }
+    if (!vf || !divergence || !shape)
+      return { points: [] as Vec3[], values: [] as number[], min: 0, max: 0 }
     const gx = vf.grid_x
     const gy = vf.grid_y
     const gz = vf.grid_z
@@ -974,8 +993,7 @@ export default function VectorField3D() {
       const u = sampleGrid(vf.grid_u, ranges, px, py, state.curlPointZ)
       const v = sampleGrid(vf.grid_v, ranges, px, py, state.curlPointZ)
       if (!Number.isFinite(u) || !Number.isFinite(v)) return null
-      circulation +=
-        (u * (-rho * Math.sin(theta)) + v * (rho * Math.cos(theta))) * stepAngle
+      circulation += (u * (-rho * Math.sin(theta)) + v * (rho * Math.cos(theta))) * stepAngle
     }
     const curlZ = curlDivergenceData?.curl.value.z ?? null
     const theory = curlZ === null ? null : curlZ * Math.PI * rho * rho
@@ -1010,8 +1028,8 @@ export default function VectorField3D() {
 
   // ============ 图表数据 ============
 
-  const staticTraces = useMemo((): any[] => {
-    const traces: any[] = []
+  const staticTraces = useMemo((): Trace3D[] => {
+    const traces: Trace3D[] = []
     const vf = vectorFieldData?.vector_field
     if (!vf) return traces
 
@@ -1107,7 +1125,8 @@ export default function VectorField3D() {
           cmax: 1,
           opacity: 0.9,
         },
-        hovertemplate: '节点 (%{x:.2f}, %{y:.2f}, %{z:.2f})<br>模长占比 %{customdata:.2f}<extra></extra>',
+        hovertemplate:
+          '节点 (%{x:.2f}, %{y:.2f}, %{z:.2f})<br>模长占比 %{customdata:.2f}<extra></extra>',
         customdata: nodeNorm,
         name: '向量场节点',
         showlegend: false,
@@ -1248,8 +1267,8 @@ export default function VectorField3D() {
     calcPoint,
   ])
 
-  const animatedTraces = useMemo((): any[] => {
-    const traces: any[] = []
+  const animatedTraces = useMemo((): Trace3D[] => {
+    const traces: Trace3D[] = []
     const lines = streamlineData?.streamlines ?? []
     lines.forEach((line, index) => {
       const color = PLOT_COLORWAY[index % PLOT_COLORWAY.length]
@@ -1306,15 +1325,13 @@ export default function VectorField3D() {
 
   // 图上标注：把关键数值直接写到图上
   // 纸面标注放 layout.annotations，三维场景内的标注放 layout.scene.annotations
-  const paperAnnotations = useMemo((): any[] => {
-    const list: any[] = []
+  const paperAnnotations = useMemo((): Array<Partial<Annotations>> => {
+    const list: Array<Partial<Annotations>> = []
     const curlValue = curlDivergenceData?.curl.value
     const curlText = curlValue
       ? `(${fmt(curlValue.x)}, ${fmt(curlValue.y)}, ${fmt(curlValue.z)})`
       : '不可得'
-    const divText = curlDivergenceData
-      ? fmt(curlDivergenceData.divergence.value)
-      : '不可得'
+    const divText = curlDivergenceData ? fmt(curlDivergenceData.divergence.value) : '不可得'
 
     // 左上角：当前场的关键数值总览
     list.push({
@@ -1346,8 +1363,8 @@ export default function VectorField3D() {
     curlDivergenceData,
   ])
 
-  const sceneAnnotations = useMemo((): any[] => {
-    const list: any[] = []
+  const sceneAnnotations = useMemo((): SceneAnnotation[] => {
+    const list: SceneAnnotation[] = []
     const curlValue = curlDivergenceData?.curl.value
     const curlText = curlValue
       ? `(${fmt(curlValue.x)}, ${fmt(curlValue.y)}, ${fmt(curlValue.z)})`
@@ -1493,15 +1510,15 @@ export default function VectorField3D() {
 
   // 布局：默认视野框在给定范围内，旋转与缩放交给 uirevision 保留
   const layout = useMemo(
-    (): any => ({
+    (): Partial<Layout> => ({
       uirevision:
         `vf3d-${state.P}-${state.Q}-${state.R}-` +
         `${state.xRange.join(',')}-${state.yRange.join(',')}-${state.zRange.join(',')}`,
       title: { text: `三维向量场 F = (${state.P}, ${state.Q}, ${state.R})` },
       scene: {
-        xaxis: { title: 'x', range: state.xRange },
-        yaxis: { title: 'y', range: state.yRange },
-        zaxis: { title: 'z', range: state.zRange },
+        xaxis: { title: 'x' as unknown as Partial<DataTitle>, range: state.xRange },
+        yaxis: { title: 'y' as unknown as Partial<DataTitle>, range: state.yRange },
+        zaxis: { title: 'z' as unknown as Partial<DataTitle>, range: state.zRange },
         aspectmode: 'cube',
         camera: { eye: { x: 1.55, y: 1.55, z: 1.05 } },
         // 三维场景里的标注要挂在 scene 上，否则会被当成二维标注处理
@@ -1573,11 +1590,9 @@ export default function VectorField3D() {
       )
     : null
 
-  const sourceCellText =
-    sourceFree === null ? '不可得' : sourceFree ? '无源场 ✓' : '有源 ✗'
+  const sourceCellText = sourceFree === null ? '不可得' : sourceFree ? '无源场 ✓' : '有源 ✗'
   const curlCellText = curlFree === null ? '不可得' : curlFree ? '无旋场 ✓' : '有旋 ✗'
-  const sourceCellClass =
-    sourceFree === null ? '' : sourceFree ? 'ok' : 'bad'
+  const sourceCellClass = sourceFree === null ? '' : sourceFree ? 'ok' : 'bad'
   const curlCellClass = curlFree === null ? '' : curlFree ? 'ok' : 'bad'
 
   // ============ 读数条 ============
@@ -1608,8 +1623,7 @@ export default function VectorField3D() {
         该点向量
       </span>
       <span className="viz-readout-cell">
-        F = (
-        <b>{fieldAtPoint ? fmt(fieldAtPoint.u) : '—'}</b>,{' '}
+        F = (<b>{fieldAtPoint ? fmt(fieldAtPoint.u) : '—'}</b>,{' '}
         <b>{fieldAtPoint ? fmt(fieldAtPoint.v) : '—'}</b>,{' '}
         <b>{fieldAtPoint ? fmt(fieldAtPoint.w) : '—'}</b>)
       </span>
@@ -1759,18 +1773,14 @@ export default function VectorField3D() {
               type="number"
               step="0.5"
               value={state.xRange[0]}
-              onChange={(e) =>
-                update('xRange', [parseNum(e.target.value, -3), state.xRange[1]])
-              }
+              onChange={(e) => update('xRange', [parseNum(e.target.value, -3), state.xRange[1]])}
             />
             <span style={{ alignSelf: 'center' }}>~</span>
             <input
               type="number"
               step="0.5"
               value={state.xRange[1]}
-              onChange={(e) =>
-                update('xRange', [state.xRange[0], parseNum(e.target.value, 3)])
-              }
+              onChange={(e) => update('xRange', [state.xRange[0], parseNum(e.target.value, 3)])}
             />
           </div>
         </div>
@@ -1781,18 +1791,14 @@ export default function VectorField3D() {
               type="number"
               step="0.5"
               value={state.yRange[0]}
-              onChange={(e) =>
-                update('yRange', [parseNum(e.target.value, -3), state.yRange[1]])
-              }
+              onChange={(e) => update('yRange', [parseNum(e.target.value, -3), state.yRange[1]])}
             />
             <span style={{ alignSelf: 'center' }}>~</span>
             <input
               type="number"
               step="0.5"
               value={state.yRange[1]}
-              onChange={(e) =>
-                update('yRange', [state.yRange[0], parseNum(e.target.value, 3)])
-              }
+              onChange={(e) => update('yRange', [state.yRange[0], parseNum(e.target.value, 3)])}
             />
           </div>
         </div>
@@ -1803,18 +1809,14 @@ export default function VectorField3D() {
               type="number"
               step="0.5"
               value={state.zRange[0]}
-              onChange={(e) =>
-                update('zRange', [parseNum(e.target.value, -3), state.zRange[1]])
-              }
+              onChange={(e) => update('zRange', [parseNum(e.target.value, -3), state.zRange[1]])}
             />
             <span style={{ alignSelf: 'center' }}>~</span>
             <input
               type="number"
               step="0.5"
               value={state.zRange[1]}
-              onChange={(e) =>
-                update('zRange', [state.zRange[0], parseNum(e.target.value, 3)])
-              }
+              onChange={(e) => update('zRange', [state.zRange[0], parseNum(e.target.value, 3)])}
             />
           </div>
         </div>
@@ -1856,7 +1858,9 @@ export default function VectorField3D() {
       <div className="form-section">
         <div className="form-section-title">显示选项</div>
         <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+          <label
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+          >
             <input
               type="checkbox"
               checked={state.showField}
@@ -1864,7 +1868,9 @@ export default function VectorField3D() {
             />
             显示向量场
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+          <label
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+          >
             <input
               type="checkbox"
               checked={state.showStreamlines}
@@ -1872,7 +1878,9 @@ export default function VectorField3D() {
             />
             显示流线
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+          <label
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+          >
             <input
               type="checkbox"
               checked={state.showCurlField}
@@ -1880,7 +1888,9 @@ export default function VectorField3D() {
             />
             显示旋度场
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+          <label
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+          >
             <input
               type="checkbox"
               checked={state.showDivergenceField}
@@ -1888,7 +1898,9 @@ export default function VectorField3D() {
             />
             显示散度着色
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+          <label
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}
+          >
             <input
               type="checkbox"
               checked={state.showStokes}
@@ -1906,9 +1918,7 @@ export default function VectorField3D() {
             <label>初值方式</label>
             <select
               value={state.streamlineMode}
-              onChange={(e) =>
-                update('streamlineMode', e.target.value as 'auto' | 'manual')
-              }
+              onChange={(e) => update('streamlineMode', e.target.value as 'auto' | 'manual')}
             >
               <option value="auto">自动撒点</option>
               <option value="manual">手动填写</option>
@@ -2101,19 +2111,21 @@ export default function VectorField3D() {
         </div>
         {arrowSamples.limited && (
           <p className="viz-note">
-            网格过密：按当前密度本该画出 {requestedArrowCount} 支箭头，超过一次画 {MAX_ARROWS} 支的上限，
-            已自动把抽样步长放大到「每 {arrowSamples.step} 格取一支」。想看更细的箭头，把「分辨率」调小即可。
+            网格过密：按当前密度本该画出 {requestedArrowCount} 支箭头，超过一次画 {MAX_ARROWS}{' '}
+            支的上限， 已自动把抽样步长放大到「每 {arrowSamples.step}{' '}
+            格取一支」。想看更细的箭头，把「分辨率」调小即可。
           </p>
         )}
         {pointOutsideView && (
           <p className="viz-note">
             计算点 ({fmt(state.curlPointX)}, {fmt(state.curlPointY)}, {fmt(state.curlPointZ)})
-            不在当前的观察范围内，图上标不出这个点：把 x / y / z 范围放大一些，或把计算点挪进范围里。
+            不在当前的观察范围内，图上标不出这个点：把 x / y / z
+            范围放大一些，或把计算点挪进范围里。
           </p>
         )}
         <p className="viz-note">
-          「无源 / 无旋」不是写死的结论：页面取后端在整个网格上算出的散度与旋度，
-          用相对容差 max(1, 最大模长) × 10⁻⁹ 判定它们是否恒为零。
+          「无源 / 无旋」不是写死的结论：页面取后端在整个网格上算出的散度与旋度， 用相对容差 max(1,
+          最大模长) × 10⁻⁹ 判定它们是否恒为零。
           散度与旋度在后端只给出一个点的精确值，所以读数条里的散度 / 旋度是
           <b> 计算点 </b>处的值，而「有源 / 有旋」的判定看的是全场。
         </p>
@@ -2154,8 +2166,8 @@ export default function VectorField3D() {
           图上以计算点为圆心、法向取 +z 的虚线圆就是积分路径 C。
           环量是在这条圆周上做数值积分得到的（页面内计算，{STOKES_SAMPLES} 个采样点，
           场值由后端网格插值得到）；理论值直接用后端给出的旋度在 +z 方向的分量乘以圆面积。
-          两者的差就是斯托克斯公式在这条小圆周上的数值误差——
-          圆越小误差越小，也说明「旋度 = 单位面积上的环量密度」这句话是可以量出来的。
+          两者的差就是斯托克斯公式在这条小圆周上的数值误差—— 圆越小误差越小，也说明「旋度 =
+          单位面积上的环量密度」这句话是可以量出来的。
         </p>
       </CollapsibleSection>
 
@@ -2189,11 +2201,11 @@ export default function VectorField3D() {
           !streamlineDiverged &&
           streamlineData &&
           (streamlineData.streamlines?.length ?? 0) === 0 && (
-          <p className="viz-note">
-            后端没有算出任何流线：多半是初值落在向量为零的位置（例如零场），
-            或者初值落在定义域之外。换个初值或换一个场再试。
-          </p>
-        )}
+            <p className="viz-note">
+              后端没有算出任何流线：多半是初值落在向量为零的位置（例如零场），
+              或者初值落在定义域之外。换个初值或换一个场再试。
+            </p>
+          )}
         {streamlineDiverged && (
           <p className="viz-note">
             有流线的坐标已经溢出（|坐标| &gt; 10⁴），说明这条积分曲线正在跑向无穷远：
@@ -2228,9 +2240,11 @@ export default function VectorField3D() {
           <span style={{ color: CINNABAR }}>●</span> 沿流线运动的质点
         </p>
         <p>
-          <span style={{ color: INK }}>▨</span> 散度着色层：蓝 → 纸色 → 朱砂，分别对应散度为负、为零、为正
+          <span style={{ color: INK }}>▨</span> 散度着色层：蓝 → 纸色 →
+          朱砂，分别对应散度为负、为零、为正
           <br />
-          <span style={{ color: INK_2 }}>—</span> 流线：每条一种颜色（朱砂 / 靛青 / 石绿 / 赭黄 / 群青 / 紫 轮换）
+          <span style={{ color: INK_2 }}>—</span> 流线：每条一种颜色（朱砂 / 靛青 / 石绿 / 赭黄 /
+          群青 / 紫 轮换）
         </p>
       </CollapsibleSection>
     </>

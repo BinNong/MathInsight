@@ -10,9 +10,15 @@ test.describe('数说热点栏目', () => {
     expect(total).toBeGreaterThanOrEqual(4)
 
     await page.getByRole('button', { name: '线性代数' }).click()
-    await expect(page.locator('.hotspot-card').first()).toContainText('机器人')
-    const laCount = await page.locator('.hotspot-card').count()
+    const laCards = page.locator('.hotspot-card')
+    await expect(laCards.first()).toBeVisible()
+    const laCount = await laCards.count()
+    expect(laCount).toBeGreaterThan(0)
     expect(laCount).toBeLessThan(total)
+    // 内容每周自动更新，不硬编码具体标题；改为断言筛选后每张卡都属于线性代数分支
+    for (let i = 0; i < laCount; i++) {
+      await expect(laCards.nth(i)).toContainText('线性代数')
+    }
 
     await page.getByRole('button', { name: '全部' }).click()
     await expect(page.locator('.hotspot-card')).toHaveCount(total)

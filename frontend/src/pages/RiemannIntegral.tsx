@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { Data, PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
-import type { Data } from 'plotly.js'
 import { integrationApi, RiemannSumRequest, RiemannSumData, ConvergenceData } from '../services/api'
 
 import PageHeader from '../components/PageHeader'
@@ -35,6 +36,9 @@ interface MethodSummary {
   error: number | null
   order: number | null
 }
+
+/** 标注：plotly 的字段很宽，这里用宽松的键值对描述 */
+type Annotation = Record<string, unknown>
 
 const defaultRequest: RiemannSumRequest = {
   function: 'x**2',
@@ -218,7 +222,7 @@ export default function RiemannIntegral() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [isUpdating, setIsUpdating] = useState(false)
-  const plotRef = useRef<any>(null)
+  const plotRef = useRef<unknown>(null)
 
   // 细分动画：progress 从 0 走到 1，n 由它取整得到
   const [progress, setProgress] = useState(1)
@@ -397,7 +401,7 @@ export default function RiemannIntegral() {
     return () => cancelAnimationFrame(handle)
   }, [isPlaying, speed, maxN])
 
-  const handleInputChange = (field: keyof RiemannSumRequest, value: any) => {
+  const handleInputChange = (field: keyof RiemannSumRequest, value: string | number | boolean) => {
     setRequest((prev) => ({ ...prev, [field]: value }))
   }
 
@@ -550,7 +554,7 @@ export default function RiemannIntegral() {
   }, [current, frame, dx])
 
   // 图上标注：把 Δx、S_n、上下界、精确值写成具体数字
-  const annotations: any[] = useMemo(() => {
+  const annotations: Annotation[] = useMemo(() => {
     if (!current || !frame) return []
     const rect = current.rectangles
     const firstMid = rect.x_mid.length > 0 ? rect.x_mid[0] : current.interval.a
@@ -571,7 +575,7 @@ export default function RiemannIntegral() {
     }
     const markX = frame.lower.rectangles.x_mid[gapIndex] ?? current.interval.a
 
-    const items: any[] = [
+    const items: Annotation[] = [
       {
         ...labelStyle(MALACHITE),
         x: firstMid,
@@ -627,7 +631,7 @@ export default function RiemannIntegral() {
     return items
   }, [current, frame, dx, sn, exact, lowerSum, upperSum])
 
-  const riemannLayout: any = current
+  const riemannLayout: Record<string, unknown> = current
     ? {
         // uirevision + 受控 range：改分割数 / 方法时保留用户的缩放与平移
         uirevision: `riemann-${request.function}-${request.a}-${request.b}`,
@@ -714,7 +718,7 @@ export default function RiemannIntegral() {
     return traces
   }, [convergenceData])
 
-  const convergenceLayout: any = convergenceData
+  const convergenceLayout: Record<string, unknown> = convergenceData
     ? {
         uirevision: `convergence-${request.function}-${request.a}-${request.b}`,
         title: { text: '数值积分误差收敛（对数坐标）', font: { size: 16 } },
@@ -1111,10 +1115,13 @@ export default function RiemannIntegral() {
                     <Plot
                       ref={plotRef}
                       data={riemannPlotData}
-                      layout={riemannLayout}
+                      layout={riemannLayout as unknown as PlotParams['layout']}
                       config={{ responsive: true, scrollZoom: true }}
-                      onRelayout={(event: any) => {
-                        const next = readViewRange(event, viewRange)
+                      onRelayout={(event: PlotRelayoutEvent) => {
+                        const next = readViewRange(
+                          event as unknown as Record<string, unknown>,
+                          viewRange
+                        )
                         if (next === 'reset') setViewRange(null)
                         else if (next) setViewRange(next)
                       }}
@@ -1155,7 +1162,7 @@ export default function RiemannIntegral() {
                       <Plot
                         ref={plotRef}
                         data={convergencePlotData}
-                        layout={convergenceLayout}
+                        layout={convergenceLayout as unknown as PlotParams['layout']}
                         config={{ responsive: true, scrollZoom: true }}
                         style={{ width: '100%', height: '100%' }}
                       />

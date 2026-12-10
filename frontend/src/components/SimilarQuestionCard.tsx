@@ -65,10 +65,15 @@ export default function SimilarQuestionCard({ problem, onAnalyze }: Props) {
         <>
           {problem.hint && (
             <div className="similar-problem-hint">
-              <strong>提示：</strong>{problem.hint}
+              <strong>提示：</strong>
+              {problem.hint}
             </div>
           )}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onAnalyze(problem.problem)}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => onAnalyze(problem.problem)}
+          >
             让 AI 讲解这道题 →
           </button>
         </>

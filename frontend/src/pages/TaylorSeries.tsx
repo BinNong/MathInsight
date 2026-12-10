@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { PlotlyHTMLElement, PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import { taylorApi, TaylorRequest, TaylorData, TaylorEvaluateData } from '../services/api/taylor'
 import { debounce } from '../utils/timing'
@@ -42,6 +44,38 @@ interface Preset {
   /** 预选的评估点；缺省时按收敛半径自动挑一个 */
   evalAt?: number
 }
+
+/** 一条 trace：只写本页真正用到的字段 */
+interface Trace {
+  x?: number[]
+  y?: Array<number | null>
+  type?: 'scatter'
+  mode?: 'lines' | 'markers' | 'lines+markers'
+  name?: string
+  fill?: string
+  fillcolor?: string
+  line?: { color?: string; width?: number; dash?: string }
+  marker?: {
+    color?: string | string[]
+    size?: number
+    symbol?: string
+    line?: { color?: string; width?: number }
+  }
+  opacity?: number
+  text?: string[]
+  hoverinfo?: string
+  hovertemplate?: string
+  showlegend?: boolean
+}
+
+/** 标注与形状：plotly 的字段很宽，这里用宽松的键值对描述 */
+type Annotation = Record<string, unknown>
+
+/** 形状：收敛区间边界与奇点标记 */
+type Shape = Record<string, unknown>
+
+/** 布局对象 */
+type Layout = Record<string, unknown>
 
 const PRESETS: Preset[] = [
   {
@@ -267,7 +301,7 @@ export default function TaylorSeries() {
   const [progress, setProgress] = useState(0.5)
   const progressRef = useRef(0.5)
   const [stepMs, setStepMs] = useState(400)
-  const plotRef = useRef<any>(null)
+  const plotRef = useRef<PlotlyHTMLElement | null>(null)
 
   const maxOrder = taylorData?.max_order ?? request.max_order ?? 5
 
@@ -317,7 +351,7 @@ export default function TaylorSeries() {
         } else if (isManual) {
           setError(response.error || '函数表达式无效，请检查语法')
         }
-      } catch (err: any) {
+      } catch {
         if (isManual) setError('无法解析函数表达式，请检查输入')
       } finally {
         setLoading(false)
@@ -340,7 +374,7 @@ export default function TaylorSeries() {
         if (response.success) {
           setEvalData(response.data)
         }
-      } catch (err: any) {
+      } catch {
         // 单点评估失败不阻塞主流程
       }
     },
@@ -377,7 +411,7 @@ export default function TaylorSeries() {
   )
 
   const handleRelayout = useCallback(
-    debounce((event: any) => {
+    debounce((event: PlotRelayoutEvent) => {
       if (!event['xaxis.range[0]'] || !event['xaxis.range[1]']) return
       const newXRange: [number, number] = [event['xaxis.range[0]'], event['xaxis.range[1]']]
       handleRelayoutCore(newXRange)
@@ -385,7 +419,7 @@ export default function TaylorSeries() {
     [handleRelayoutCore]
   )
 
-  const handleInputChange = (field: keyof TaylorRequest, value: any) => {
+  const handleInputChange = (field: keyof TaylorRequest, value: string | number | number[]) => {
     setRequest((prev) => ({ ...prev, [field]: value }))
   }
 
@@ -455,8 +489,7 @@ export default function TaylorSeries() {
   const currentOrder = clamp(Math.floor(op + 1e-9), 0, maxOrder)
 
   // 单点评估数据是否与当前评估点同步（避免显示上一处的数值）
-  const evalFresh =
-    !!evalData && evalPoint !== null && Math.abs(evalData.x - evalPoint) < 1e-9
+  const evalFresh = !!evalData && evalPoint !== null && Math.abs(evalData.x - evalPoint) < 1e-9
   const currentApprox = useMemo(() => {
     if (!evalFresh || !evalData) return null
     return evalData.approximations.find((a) => a.order === currentOrder) ?? null
@@ -469,8 +502,7 @@ export default function TaylorSeries() {
   // 收敛半径与评估点的位置关系
   const radius = taylorData?.convergence.radius_of_convergence ?? null
   const evalDistance = evalPoint !== null && taylorData ? Math.abs(evalPoint - taylorData.x0) : null
-  const insideRadius =
-    radius !== null && evalDistance !== null ? evalDistance < radius : null
+  const insideRadius = radius !== null && evalDistance !== null ? evalDistance < radius : null
 
   // 余项随阶数的变化趋势：只看数据，不写死
   const errorNow = currentApprox?.error ?? null
@@ -521,8 +553,7 @@ export default function TaylorSeries() {
     // 只收「还没飞远」的近似值（与真值相差不超过原函数跨度的 0.6 倍），
     // 其余留在画外——多项式飞出画面本身就是「发散」最直观的证据。
     if (evalFresh && evalData) {
-      const fEval =
-        evalData.f_x !== null && Number.isFinite(evalData.f_x) ? evalData.f_x : null
+      const fEval = evalData.f_x !== null && Number.isFinite(evalData.f_x) ? evalData.f_x : null
       if (fEval !== null) {
         yLo = Math.min(yLo, fEval)
         yHi = Math.max(yHi, fEval)
@@ -544,10 +575,10 @@ export default function TaylorSeries() {
   }, [taylorData, request.domain_range, evalPoint, evalFresh, evalData])
 
   // 绘图数据
-  const plotData = useMemo<any[]>(() => {
+  const plotData = useMemo<Trace[]>(() => {
     if (!taylorData) return []
 
-    const traces: any[] = []
+    const traces: Trace[] = []
 
     // 原函数 f(x)
     traces.push({
@@ -643,7 +674,7 @@ export default function TaylorSeries() {
     }
 
     // 评估点：真值、近似值，以及两者之间的余项竖线段
-    const fAtEval = evalFresh ? evalData?.f_x ?? null : null
+    const fAtEval = evalFresh ? (evalData?.f_x ?? null) : null
     const tAtEval = currentApprox?.value ?? null
     if (evalPoint !== null && fAtEval !== null && tAtEval !== null) {
       traces.push({
@@ -699,9 +730,9 @@ export default function TaylorSeries() {
   ])
 
   // 图上标注：把关键量写成具体数值
-  const annotations = useMemo<any[]>(() => {
+  const annotations = useMemo<Annotation[]>(() => {
     if (!taylorData) return []
-    const items: any[] = []
+    const items: Annotation[] = []
 
     // 评估点靠近右边界时，标注改到点的左侧，否则文字会被图框裁掉
     const effX = viewRange?.x ?? defaultView?.x
@@ -726,7 +757,7 @@ export default function TaylorSeries() {
       text: `展开点 x₀ = ${fmt(taylorData.x0)}`,
     })
 
-    const fAtEval = evalFresh ? evalData?.f_x ?? null : null
+    const fAtEval = evalFresh ? (evalData?.f_x ?? null) : null
     const tAtEval = currentApprox?.value ?? null
     if (evalPoint !== null && fAtEval !== null) {
       items.push({
@@ -802,10 +833,10 @@ export default function TaylorSeries() {
     defaultView,
   ])
 
-  const layout = useMemo<any>(() => {
+  const layout = useMemo<Layout>(() => {
     if (!taylorData) return {}
 
-    const shapes: any[] = []
+    const shapes: Shape[] = []
 
     // 收敛区间的左右边界
     if (radius !== null) {
@@ -868,7 +899,17 @@ export default function TaylorSeries() {
       shapes,
       annotations,
     }
-  }, [taylorData, request.function, request.x0, request.max_order, currentRange, viewRange, defaultView, radius, annotations])
+  }, [
+    taylorData,
+    request.function,
+    request.x0,
+    request.max_order,
+    currentRange,
+    viewRange,
+    defaultView,
+    radius,
+    annotations,
+  ])
 
   const getCurrentFormula = (): string => {
     if (!taylorData) return ''
@@ -885,9 +926,7 @@ export default function TaylorSeries() {
   /** 卡片副标题：把当前状态写成具体数值，不写死结论 */
   const buildSubtitle = (): string => {
     if (!taylorData) return ''
-    const parts = [
-      `${request.function} 在 x₀ = ${taylorData.x0} 的第 ${currentOrder} 阶泰勒展开`,
-    ]
+    const parts = [`${request.function} 在 x₀ = ${taylorData.x0} 的第 ${currentOrder} 阶泰勒展开`]
     if (evalPoint !== null) parts.push(`评估点 x = ${fmt(evalPoint)}`)
     if (errorNow !== null) {
       parts.push(`余项 |f(x) − T${currentOrder}(x)| = ${fmt(errorNow, 4)}`)
@@ -903,7 +942,7 @@ export default function TaylorSeries() {
   // 实时读数：阶数 n、x、f(x)、T_n(x)、余项
   const renderReadout = () => {
     if (!taylorData) return null
-    const fAtEval = evalFresh ? evalData?.f_x ?? null : null
+    const fAtEval = evalFresh ? (evalData?.f_x ?? null) : null
     const tAtEval = currentApprox?.value ?? null
     const bound = currentApprox?.remainder_bound ?? null
 
@@ -921,11 +960,7 @@ export default function TaylorSeries() {
         </span>
       )
     } else if (errorTrend === 'flat') {
-      trendCell = (
-        <span className="viz-readout-cell">
-          余项基本持平（{fmt(errorNow, 4)}）
-        </span>
-      )
+      trendCell = <span className="viz-readout-cell">余项基本持平（{fmt(errorNow, 4)}）</span>
     }
 
     let radiusCell = <span className="viz-readout-cell">未检出奇点</span>
@@ -1181,11 +1216,14 @@ export default function TaylorSeries() {
                   <div className="visualization-plot-wrapper">
                     <Plot
                       ref={plotRef}
-                      data={plotData}
-                      layout={layout}
+                      data={plotData as unknown as PlotParams['data']}
+                      layout={layout as unknown as PlotParams['layout']}
                       config={{ responsive: true, scrollZoom: true }}
-                      onRelayout={(event: any) => {
-                        const next = readViewRange(event, viewRange)
+                      onRelayout={(event: PlotRelayoutEvent) => {
+                        const next = readViewRange(
+                          event as unknown as Record<string, unknown>,
+                          viewRange
+                        )
                         if (next === 'reset') setViewRange(null)
                         else if (next) setViewRange(next)
                         handleRelayout(event)
@@ -1418,13 +1456,13 @@ export default function TaylorSeries() {
                 )}
                 {errorTrend === 'up' && (
                   <p className="viz-note">
-                    第 {currentOrder} 阶的余项（{fmt(errorNow, 4)}）比第 {currentOrder - 1} 阶
-                    （{fmt(errorPrev, 4)}）更大——这正是收敛区间外的典型表现。
+                    第 {currentOrder} 阶的余项（{fmt(errorNow, 4)}）比第 {currentOrder - 1} 阶 （
+                    {fmt(errorPrev, 4)}）更大——这正是收敛区间外的典型表现。
                   </p>
                 )}
                 <p className="form-helper" style={{ marginTop: 'var(--space-3)' }}>
-                  图中紫色虚线是收敛区间左边界 x₀ − R，蓝色虚线是右边界 x₀ + R；
-                  两线之间级数收敛到 f(x)，之外则发散。
+                  图中紫色虚线是收敛区间左边界 x₀ − R，蓝色虚线是右边界 x₀ + R； 两线之间级数收敛到
+                  f(x)，之外则发散。
                 </p>
               </CollapsibleSection>
 
@@ -1432,7 +1470,8 @@ export default function TaylorSeries() {
                 <p>
                   <span style={{ color: CINNABAR }}>●</span> 原函数 f(x) 与展开点 x₀
                   <br />
-                  <span style={{ color: INDIGO }}>●</span> 泰勒多项式 T₀…Tₙ（同色相，阶数越高越不透明，当前阶加粗）
+                  <span style={{ color: INDIGO }}>●</span> 泰勒多项式
+                  T₀…Tₙ（同色相，阶数越高越不透明，当前阶加粗）
                   <br />
                   <span style={{ color: INK }}>│</span> 评估点处的余项竖线段：|f(x) − Tₙ(x)|
                   <br />

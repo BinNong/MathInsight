@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Data } from 'plotly.js'
+import type { Annotations, Data, DataTitle, Layout, PlotRelayoutEvent, Shape } from 'plotly.js'
 import Plot from '../components/Plot'
 import PageHeader from '../components/PageHeader'
 import ControlPanel from '../components/ControlPanel'
@@ -9,6 +9,20 @@ import VisualizationWorkspace from '../components/VisualizationWorkspace'
 import CollapsibleSection from '../components/CollapsibleSection'
 import './ExperimentShared.css'
 import { axisWithView, readViewRange, type ViewRange } from '../utils/viewRange'
+
+import {
+  chiSquareCdf,
+  chiSquarePdf,
+  chiSquareQuantile,
+  clamp,
+  inverseNormalCdf,
+  mulberry32,
+  normalCdf,
+  normalPdf,
+  standardNormal,
+  tCdf,
+  tQuantile,
+} from '../utils/stats'
 import { isNumberRecord, parseJsonParam, useShareState } from '../lib/shareState'
 import {
   AZURITE,
@@ -148,240 +162,6 @@ interface TestModel {
   h1Peak: number
 }
 
-/* ============================================================
- * 特殊函数与分布函数
- * ============================================================ */
-
-/** Lanczos 近似的 log Γ(x) */
-function logGamma(z: number): number {
-  const c = [
-    0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313,
-    -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6,
-    1.5056327351493116e-7,
-  ]
-  if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - logGamma(1 - z)
-  const zz = z - 1
-  let sum = c[0]
-  for (let i = 1; i < 9; i++) sum += c[i] / (zz + i)
-  const t = zz + 7.5
-  return 0.5 * Math.log(2 * Math.PI) + (zz + 0.5) * Math.log(t) - t + Math.log(sum)
-}
-
-/** 正则化下不完全伽马函数 P(a, x) */
-function gammaP(a: number, x: number): number {
-  if (!(x > 0)) return 0
-  const FPMIN = 1e-300
-  if (x < a + 1) {
-    let ap = a
-    let sum = 1 / a
-    let del = sum
-    for (let i = 0; i < 800; i++) {
-      ap += 1
-      del *= x / ap
-      sum += del
-      if (Math.abs(del) < Math.abs(sum) * 1e-16) break
-    }
-    return sum * Math.exp(-x + a * Math.log(x) - logGamma(a))
-  }
-  let b = x + 1 - a
-  let c = 1 / FPMIN
-  let d = 1 / b
-  let h = d
-  for (let i = 1; i <= 800; i++) {
-    const an = -i * (i - a)
-    b += 2
-    d = an * d + b
-    if (Math.abs(d) < FPMIN) d = FPMIN
-    c = b + an / c
-    if (Math.abs(c) < FPMIN) c = FPMIN
-    d = 1 / d
-    const del = d * c
-    h *= del
-    if (Math.abs(del - 1) < 1e-16) break
-  }
-  // 连分数算的是上不完全伽马 Q(a, x) = 1 − P(a, x)，取补才得到 P
-  return 1 - Math.exp(-x + a * Math.log(x) - logGamma(a)) * h
-}
-
-/** 正则化不完全贝塔函数 I_x(a, b) */
-function betaInc(a: number, b: number, x: number): number {
-  if (x <= 0) return 0
-  if (x >= 1) return 1
-  const bt = Math.exp(
-    logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x)
-  )
-  if (x < (a + 1) / (a + b + 2)) return (bt * betaCf(a, b, x)) / a
-  return 1 - (bt * betaCf(b, a, 1 - x)) / b
-}
-
-/** 不完全贝塔函数的连分数展开 */
-function betaCf(a: number, b: number, x: number): number {
-  const FPMIN = 1e-300
-  const qab = a + b
-  const qap = a + 1
-  const qam = a - 1
-  let c = 1
-  let d = 1 - (qab * x) / qap
-  if (Math.abs(d) < FPMIN) d = FPMIN
-  d = 1 / d
-  let h = d
-  for (let m = 1; m <= 500; m++) {
-    const m2 = 2 * m
-    let aa = (m * (b - m) * x) / ((qam + m2) * (a + m2))
-    d = 1 + aa * d
-    if (Math.abs(d) < FPMIN) d = FPMIN
-    c = 1 + aa / c
-    if (Math.abs(c) < FPMIN) c = FPMIN
-    d = 1 / d
-    h *= d * c
-    aa = (-(a + m) * (qab + m) * x) / ((a + m2) * (qap + m2))
-    d = 1 + aa * d
-    if (Math.abs(d) < FPMIN) d = FPMIN
-    c = 1 + aa / c
-    if (Math.abs(c) < FPMIN) c = FPMIN
-    d = 1 / d
-    const del = d * c
-    h *= del
-    if (Math.abs(del - 1) < 1e-16) break
-  }
-  return h
-}
-
-/** 正态分布的累积分布函数 Φ(z) */
-function normalCdf(z: number): number {
-  if (!Number.isFinite(z)) return z > 0 ? 1 : 0
-  const p = gammaP(0.5, (z * z) / 2)
-  return z >= 0 ? 0.5 * (1 + p) : 0.5 * (1 - p)
-}
-
-/** 正态分布的密度 */
-function normalPdf(x: number, mu: number, sigma: number): number {
-  if (!(sigma > 0)) return 0
-  const z = (x - mu) / sigma
-  return Math.exp((-z * z) / 2) / (sigma * Math.sqrt(2 * Math.PI))
-}
-
-/** 标准正态分布的分位数（Acklam 近似 + 一步 Halley 修正） */
-function inverseNormalCdf(p: number): number {
-  if (p <= 0) return -Infinity
-  if (p >= 1) return Infinity
-  const a = [
-    -3.969683028665376e1, 2.209460984245205e2, -2.759285104469687e2, 1.38357751867269e2,
-    -3.066479806614716e1, 2.506628277459239,
-  ]
-  const b = [
-    -5.447609879822406e1, 1.615858368580409e2, -1.556989798598866e2, 6.680131188771972e1,
-    -1.328068155288572e1,
-  ]
-  const c = [
-    -7.784894002430293e-3, -3.223964580411365e-1, -2.400758277161838, -2.549732539343734,
-    4.374664141464968, 2.938163982698783,
-  ]
-  const d = [
-    7.784695709041462e-3, 3.224671290700398e-1, 2.445134137142996, 3.754408661907416,
-  ]
-  const pLow = 0.02425
-  let x: number
-  if (p < pLow) {
-    const q = Math.sqrt(-2 * Math.log(p))
-    x =
-      (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
-      ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
-  } else if (p <= 1 - pLow) {
-    const q = p - 0.5
-    const r = q * q
-    x =
-      ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) /
-      (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
-  } else {
-    const q = Math.sqrt(-2 * Math.log(1 - p))
-    x =
-      -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) /
-      ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
-  }
-  // 一步 Halley 修正，把精度提到接近双精度
-  const e = normalCdf(x) - p
-  const u = e * Math.sqrt(2 * Math.PI) * Math.exp((x * x) / 2)
-  return x - u / (1 + (x * u) / 2)
-}
-
-/** t 分布的累积分布函数 */
-function tCdf(t: number, df: number): number {
-  if (!Number.isFinite(t)) return t > 0 ? 1 : 0
-  const x = df / (df + t * t)
-  const ib = betaInc(df / 2, 0.5, x)
-  return t > 0 ? 1 - 0.5 * ib : 0.5 * ib
-}
-
-/** t 分布的分位数（二分法） */
-function tQuantile(p: number, df: number): number {
-  if (p <= 0) return -Infinity
-  if (p >= 1) return Infinity
-  const upper = p >= 0.5
-  const target = upper ? p : 1 - p
-  let lo = 0
-  let hi = 400
-  for (let i = 0; i < 120; i++) {
-    const mid = (lo + hi) / 2
-    if (tCdf(mid, df) < target) lo = mid
-    else hi = mid
-  }
-  const q = (lo + hi) / 2
-  return upper ? q : -q
-}
-
-/** 卡方分布的累积分布函数 */
-function chiSquareCdf(x: number, df: number): number {
-  if (x <= 0) return 0
-  return gammaP(df / 2, x / 2)
-}
-
-/** 卡方分布的密度 */
-function chiSquarePdf(x: number, df: number): number {
-  if (x <= 0) return 0
-  const half = df / 2
-  return Math.pow(x, half - 1) * Math.exp(-x / 2) / (Math.pow(2, half) * Math.exp(logGamma(half)))
-}
-
-/** 卡方分布的分位数（二分法） */
-function chiSquareQuantile(p: number, df: number): number {
-  if (p <= 0) return 0
-  if (p >= 1) return Infinity
-  let lo = 0
-  let hi = Math.max(200, df * 40)
-  for (let i = 0; i < 200; i++) {
-    const mid = (lo + hi) / 2
-    if (chiSquareCdf(mid, df) < p) lo = mid
-    else hi = mid
-  }
-  return (lo + hi) / 2
-}
-
-/* ============================================================
- * 固定种子的伪随机抽样
- * ============================================================ */
-
-/** mulberry32：32 位状态的确定性伪随机数发生器 */
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0
-    let t = a
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-/** 标准正态随机数（Box–Muller） */
-function standardNormal(rng: () => number): number {
-  let u = 0
-  let v = 0
-  while (u <= 1e-12) u = rng()
-  while (v <= 1e-12) v = rng()
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)
-}
-
 /** 把色板常量转成半透明填充色，避免在页面里另写十六进制色值 */
 function withAlpha(hex: string, alpha: number): string {
   const value = hex.replace('#', '')
@@ -389,11 +169,6 @@ function withAlpha(hex: string, alpha: number): string {
   const g = parseInt(value.slice(2, 4), 16)
   const b = parseInt(value.slice(4, 6), 16)
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
-}
-
-function clamp(value: number, lo: number, hi: number): number {
-  if (!Number.isFinite(value)) return lo
-  return Math.min(hi, Math.max(lo, value))
 }
 
 function tailLabel(tail: Tail): string {
@@ -443,12 +218,9 @@ function buildModel(params: TestParams): TestModel {
   if (kind === 'z' || kind === 't') {
     const { mu0, xbar, sigma, n, muTrue } = params.mean
     kindLabel =
-      kind === 'z'
-        ? '单正态总体均值检验（σ 已知，z 检验）'
-        : '单正态总体均值检验（σ 未知，t 检验）'
+      kind === 'z' ? '单正态总体均值检验（σ 已知，z 检验）' : '单正态总体均值检验（σ 未知，t 检验）'
     statLabel = kind === 'z' ? 'z' : 't'
-    statFormula =
-      kind === 'z' ? 'z = (x̄ − μ₀) / (σ / √n)' : 't = (x̄ − μ₀) / (s / √n)，df = n − 1'
+    statFormula = kind === 'z' ? 'z = (x̄ − μ₀) / (σ / √n)' : 't = (x̄ − μ₀) / (s / √n)，df = n − 1'
     axisLabel = '样本均值 x̄'
     obsLabel = 'x̄'
     centerLabel = 'μ₀'
@@ -537,8 +309,7 @@ function buildModel(params: TestParams): TestModel {
     observed = phat
 
     if (!Number.isFinite(p0) || p0 <= 0 || p0 >= 1) issues.push('假设比例 p₀ 必须落在 (0, 1) 内')
-    if (!Number.isFinite(phat) || phat < 0 || phat > 1)
-      issues.push('样本比例 p̂ 必须落在 [0, 1] 内')
+    if (!Number.isFinite(phat) || phat < 0 || phat > 1) issues.push('样本比例 p̂ 必须落在 [0, 1] 内')
     if (!Number.isFinite(pTrue) || pTrue <= 0 || pTrue >= 1)
       issues.push('真实总体比例 p₁ 必须落在 (0, 1) 内')
     if (!Number.isInteger(n) || n < 1) issues.push('样本量 n 必须是正整数')
@@ -713,8 +484,7 @@ function buildModel(params: TestParams): TestModel {
     h1Peak = Math.max(...h1)
   }
 
-  const hypothesisText =
-    `H₀: ${paramSymbol} = ${fmt(center, 4)}；H₁: ${paramSymbol} ${tail === 'two' ? '≠' : tail === 'left' ? '<' : '>'} ${fmt(center, 4)}`
+  const hypothesisText = `H₀: ${paramSymbol} = ${fmt(center, 4)}；H₁: ${paramSymbol} ${tail === 'two' ? '≠' : tail === 'left' ? '<' : '>'} ${fmt(center, 4)}`
 
   return {
     ok,
@@ -801,7 +571,9 @@ function buildRepeats(params: TestParams, rejectRegions: Region[]): Repeat[] {
   }
 
   for (const item of out) {
-    item.inReject = rejectRegions.some((region) => item.value > region.from && item.value < region.to)
+    item.inReject = rejectRegions.some(
+      (region) => item.value > region.from && item.value < region.to
+    )
   }
   return out
 }
@@ -1221,9 +993,9 @@ export default function HypothesisTesting() {
     return traces
   }, [model, repeats, revealedCount])
 
-  const annotations = useMemo<any[]>(() => {
+  const annotations = useMemo<Array<Partial<Annotations>>>(() => {
     if (!model.ok) return []
-    const items: any[] = []
+    const items: Array<Partial<Annotations>> = []
     const axisLo = viewRange?.x[0] ?? model.view[0]
     const axisHi = viewRange?.x[1] ?? model.view[1]
     const span = axisHi - axisLo
@@ -1345,12 +1117,14 @@ export default function HypothesisTesting() {
     return items
   }, [model, viewRange])
 
-  const layout: any = useMemo(() => {
+  const layout: Partial<Layout> & { editable?: boolean } = useMemo<
+    Partial<Layout> & { editable?: boolean }
+  >(() => {
     if (!model.ok) return {}
     const axisLo = viewRange?.x[0] ?? model.view[0]
     const axisHi = viewRange?.x[1] ?? model.view[1]
     const peak = Math.max(model.h0Peak, model.h1Peak, 1e-9)
-    const shapes: any[] = []
+    const shapes: Array<Partial<Shape>> = []
 
     // 拒绝域
     model.rejectRegions.forEach((region) => {
@@ -1429,11 +1203,19 @@ export default function HypothesisTesting() {
       // uirevision：同一类检验内保留用户的缩放
       uirevision: 'hypothesis-' + params.kind,
       xaxis: axisWithView(
-        { title: model.axisLabel, zeroline: false, showspikes: false },
+        {
+          title: model.axisLabel as unknown as Partial<DataTitle>,
+          zeroline: false,
+          showspikes: false,
+        },
         viewRange?.x ?? model.view
       ),
       yaxis: axisWithView(
-        { title: '概率密度', zeroline: false, showspikes: false },
+        {
+          title: '概率密度' as unknown as Partial<DataTitle>,
+          zeroline: false,
+          showspikes: false,
+        },
         viewRange?.y ?? [0, peak * 1.28]
       ),
       showlegend: false,
@@ -1499,7 +1281,8 @@ export default function HypothesisTesting() {
       parts.push('注意：p 值与 α 几乎相等，属于边界情形，结论对四舍五入极其敏感。')
     }
 
-    const sameTruth = Math.abs(model.trueCenter - model.center) <= 1e-9 * Math.max(1, Math.abs(model.center))
+    const sameTruth =
+      Math.abs(model.trueCenter - model.center) <= 1e-9 * Math.max(1, Math.abs(model.center))
     if (sameTruth && model.reject) {
       parts.push(
         `此时真实总体的 ${model.centerLabel.replace('₀', '')} 与假设值相同，H₀ 其实成立，却仍然被拒绝 —— 这正是一次第一类错误（弃真）。`
@@ -1578,7 +1361,9 @@ export default function HypothesisTesting() {
       <span className="viz-readout-cell">
         p 值 = <b>{pText}</b>
       </span>
-      <span className={'viz-readout-cell ' + (model.reject === null ? '' : model.reject ? 'bad' : 'ok')}>
+      <span
+        className={'viz-readout-cell ' + (model.reject === null ? '' : model.reject ? 'bad' : 'ok')}
+      >
         {model.reject === null
           ? '参数不合法，判定不可得'
           : model.reject
@@ -1711,11 +1496,15 @@ export default function HypothesisTesting() {
                 (v) => updateMean('sigma', v),
                 '必须为正数，否则标准误算不出来'
               )}
-              {numberField('样本量 n', meanCase.n, 1, (v) => updateMean('n', v), 't 检验需要 n ≥ 2')}
+              {numberField(
+                '样本量 n',
+                meanCase.n,
+                1,
+                (v) => updateMean('n', v),
+                't 检验需要 n ≥ 2'
+              )}
               <div className="form-group">
-                <label>
-                  真实总体均值 μ₁：{fmt(meanCase.muTrue, 3)}
-                </label>
+                <label>真实总体均值 μ₁：{fmt(meanCase.muTrue, 3)}</label>
                 <input
                   type="range"
                   min={muTrueRange.lo}
@@ -1724,20 +1513,38 @@ export default function HypothesisTesting() {
                   value={clamp(meanCase.muTrue, muTrueRange.lo, muTrueRange.hi)}
                   onChange={(e) => updateMean('muTrue', Number(e.target.value))}
                 />
-                <span className="form-helper">拖动它看功效怎么变：μ₁ = μ₀ 时 H₀ 成立，μ₁ 离得越远越容易查出差异。</span>
+                <span className="form-helper">
+                  拖动它看功效怎么变：μ₁ = μ₀ 时 H₀ 成立，μ₁ 离得越远越容易查出差异。
+                </span>
               </div>
             </>
           ) : null}
 
           {params.kind === 'proportion' ? (
             <>
-              {numberField('假设比例 p₀', propCase.p0, 0.01, (v) => updateProp('p0', v), '必须落在 (0, 1) 内')}
-              {numberField('样本比例 p̂', propCase.phat, 0.01, (v) => updateProp('phat', v), '成功次数 k = ' + Math.round(propCase.phat * propCase.n))}
-              {numberField('样本量 n', propCase.n, 1, (v) => updateProp('n', v), '需满足 n·p₀ ≥ 5 且 n(1 − p₀) ≥ 5')}
+              {numberField(
+                '假设比例 p₀',
+                propCase.p0,
+                0.01,
+                (v) => updateProp('p0', v),
+                '必须落在 (0, 1) 内'
+              )}
+              {numberField(
+                '样本比例 p̂',
+                propCase.phat,
+                0.01,
+                (v) => updateProp('phat', v),
+                '成功次数 k = ' + Math.round(propCase.phat * propCase.n)
+              )}
+              {numberField(
+                '样本量 n',
+                propCase.n,
+                1,
+                (v) => updateProp('n', v),
+                '需满足 n·p₀ ≥ 5 且 n(1 − p₀) ≥ 5'
+              )}
               <div className="form-group">
-                <label>
-                  真实总体比例 p₁：{fmt(propCase.pTrue, 3)}
-                </label>
+                <label>真实总体比例 p₁：{fmt(propCase.pTrue, 3)}</label>
                 <input
                   type="range"
                   min={pTrueRange.lo}
@@ -1752,13 +1559,17 @@ export default function HypothesisTesting() {
 
           {params.kind === 'variance' ? (
             <>
-              {numberField('假设方差 σ₀²', varCase.sigma0Sq, 1, (v) => updateVar('sigma0Sq', v), '必须为正数')}
+              {numberField(
+                '假设方差 σ₀²',
+                varCase.sigma0Sq,
+                1,
+                (v) => updateVar('sigma0Sq', v),
+                '必须为正数'
+              )}
               {numberField('样本方差 s²', varCase.s2, 1, (v) => updateVar('s2', v), '必须为正数')}
               {numberField('样本量 n', varCase.n, 1, (v) => updateVar('n', v), '自由度 df = n − 1')}
               <div className="form-group">
-                <label>
-                  真实总体方差 σ₁²：{fmt(varCase.sigmaTrueSq, 3)}
-                </label>
+                <label>真实总体方差 σ₁²：{fmt(varCase.sigmaTrueSq, 3)}</label>
                 <input
                   type="range"
                   min={varTrueRange.lo}
@@ -1785,11 +1596,16 @@ export default function HypothesisTesting() {
 
   return (
     <div className="experiment-page">
-      <PageHeader title="数理统计 · 假设检验" backTo="/subject/probability" backLabel="返回概率统计" />
+      <PageHeader
+        title="数理统计 · 假设检验"
+        backTo="/subject/probability"
+        backLabel="返回概率统计"
+      />
       <p className="experiment-lead">
-        一个样本均值偏离了假设值，这算不算「显著」？假设检验用抽样分布回答这个问题：如果原假设成立，看到当前结果的概率有多大（p 值）？
-        p 值与显著性水平 α 比较，就决定了统计量是否落进拒绝域。图上同时画出 H₀ 与真实总体下的两条抽样分布，
-        于是第一类错误（弃真）α、第二类错误（取伪）β 与功效 1−β 都能一眼看出来。
+        一个样本均值偏离了假设值，这算不算「显著」？假设检验用抽样分布回答这个问题：如果原假设成立，看到当前结果的概率有多大（p
+        值）？ p 值与显著性水平 α 比较，就决定了统计量是否落进拒绝域。图上同时画出 H₀
+        与真实总体下的两条抽样分布， 于是第一类错误（弃真）α、第二类错误（取伪）β 与功效 1−β
+        都能一眼看出来。
       </p>
 
       <VisualizationWorkspace
@@ -1859,8 +1675,11 @@ export default function HypothesisTesting() {
                     data={plotData}
                     layout={layout}
                     config={{ responsive: true, scrollZoom: true }}
-                    onRelayout={(event: any) => {
-                      const next = readViewRange(event, viewRange)
+                    onRelayout={(event: PlotRelayoutEvent) => {
+                      const next = readViewRange(
+                        event as unknown as Record<string, unknown>,
+                        viewRange
+                      )
                       if (next === 'reset') setViewRange(null)
                       else if (next) setViewRange(next)
                     }}
@@ -1900,22 +1719,21 @@ export default function HypothesisTesting() {
                 </div>
                 <div className="info-item">
                   <span>重复抽样</span>
-                  <span>
-                    {model.ok ? `${revealedCount} / ${repeats.length} 次` : '不可得'}
-                  </span>
+                  <span>{model.ok ? `${revealedCount} / ${repeats.length} 次` : '不可得'}</span>
                 </div>
               </div>
               <p className="viz-note">
-                结论由「统计量与临界值」「p 值与 α」两次实际比较得出，图中朱砂色阴影就是由同一个 α 画出的拒绝域；
-                样本统计量落在阴影里就拒绝 H₀，落在阴影外就不拒绝 H₀。
+                结论由「统计量与临界值」「p 值与 α」两次实际比较得出，图中朱砂色阴影就是由同一个 α
+                画出的拒绝域； 样本统计量落在阴影里就拒绝 H₀，落在阴影外就不拒绝 H₀。
               </p>
             </CollapsibleSection>
 
             <CollapsibleSection title="两类错误与功效" defaultExpanded>
               <p className="info-text">
-                第一类错误（弃真）是「H₀ 其实成立，却被拒绝」；第二类错误（取伪）是「H₀ 其实不成立，却被放过」。
-                拒绝域的面积被设计成恰好等于 α，所以第一类错误的概率就是 α；
-                而 β 取决于真实参数离假设值有多远，功效 1 − β 就是「真的存在差异时能查出来的概率」。
+                第一类错误（弃真）是「H₀ 其实成立，却被拒绝」；第二类错误（取伪）是「H₀
+                其实不成立，却被放过」。 拒绝域的面积被设计成恰好等于 α，所以第一类错误的概率就是
+                α； 而 β 取决于真实参数离假设值有多远，功效 1 − β
+                就是「真的存在差异时能查出来的概率」。
               </p>
               <div className="info-grid">
                 <div className="info-item">
@@ -1931,16 +1749,14 @@ export default function HypothesisTesting() {
                   <span>{model.power === null ? '不可得' : fmt(model.power, 4)}</span>
                 </div>
                 <div className="info-item">
-                  <span>
-                    真实总体 {model.trueLabel}
-                  </span>
+                  <span>真实总体 {model.trueLabel}</span>
                   <span>{fmt(model.trueCenter, 4)}</span>
                 </div>
                 <div className="info-item">
                   <span>经验第一类错误率</span>
                   <span>
-                    {empiricalAlpha === null ? '不可得' : fmt(empiricalAlpha, 4)}{' '}
-                    （{rejectedCount} / {revealedCount} 次落入拒绝域）
+                    {empiricalAlpha === null ? '不可得' : fmt(empiricalAlpha, 4)} （{rejectedCount}{' '}
+                    / {revealedCount} 次落入拒绝域）
                   </span>
                 </div>
                 <div className="info-item">
@@ -1949,28 +1765,33 @@ export default function HypothesisTesting() {
                 </div>
               </div>
               <p className="viz-note">
-                拖动左侧「真实总体 {model.trueLabel}」滑块：真实取值离假设值越远，紫色区域（功效）越大、绿色区域（β）越小；
+                拖动左侧「真实总体 {model.trueLabel}
+                」滑块：真实取值离假设值越远，紫色区域（功效）越大、绿色区域（β）越小；
                 把真实取值调回假设值，功效就降到 α 附近——那就是第一类错误的来源。
               </p>
             </CollapsibleSection>
 
             <CollapsibleSection title="如何解读 p 值">
               <p className="info-text">
-                p 值不是「原假设为真的概率」，而是「假设原假设成立时，出现当前这样极端（或更极端）结果的概率」。
-                p 值很小说明当前数据在原假设下很不可能出现，于是我们拒绝原假设；p 值不小只说明「证据不够」，
-                不等于证明了原假设成立。p 值与 α 几乎相等时结论极其脆弱，属于边界情形。
+                p
+                值不是「原假设为真的概率」，而是「假设原假设成立时，出现当前这样极端（或更极端）结果的概率」。
+                p 值很小说明当前数据在原假设下很不可能出现，于是我们拒绝原假设；p
+                值不小只说明「证据不够」， 不等于证明了原假设成立。p 值与 α
+                几乎相等时结论极其脆弱，属于边界情形。
               </p>
             </CollapsibleSection>
 
             <CollapsibleSection title="检验前提与数据来源">
               <p className="info-text">{kindNote}</p>
               <p className="info-text">
-                图上的灰色散点是页面在 H₀ 下做的 {REPEAT_COUNT} 次重复抽样，用来直观看到「有多少比例的抽样会落进拒绝域」；
-                这也正是第一类错误 α 的经验来源。散点位置随参数变化，但同一组参数下每次打开完全一致。
+                图上的灰色散点是页面在 H₀ 下做的 {REPEAT_COUNT}{' '}
+                次重复抽样，用来直观看到「有多少比例的抽样会落进拒绝域」； 这也正是第一类错误 α
+                的经验来源。散点位置随参数变化，但同一组参数下每次打开完全一致。
               </p>
               <p className="viz-note">
-                数据由页面本地固定种子抽样生成（seed = {SAMPLE_SEED}），非后端接口：后端只提供分布模拟接口，没有假设检验接口，
-                抽样分布、拒绝域、p 值与功效都在本页内按标准数值算法算出。
+                数据由页面本地固定种子抽样生成（seed = {SAMPLE_SEED}
+                ），非后端接口：后端只提供分布模拟接口，没有假设检验接口， 抽样分布、拒绝域、p
+                值与功效都在本页内按标准数值算法算出。
               </p>
             </CollapsibleSection>
           </>

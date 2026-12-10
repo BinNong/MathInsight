@@ -18,34 +18,52 @@ export default function HotspotDetail() {
     let cancelled = false
     setLoading(true)
     setShowAnswer(false)
-    hotspotsApi.get(id)
+    hotspotsApi
+      .get(id)
       .then((res) => {
         if (cancelled) return
-        if (res.success) { setItem(res.data); setError(null) }
-        else setError(res.error || '未找到这篇解读')
+        if (res.success) {
+          setItem(res.data)
+          setError(null)
+        } else setError(res.error || '未找到这篇解读')
       })
       .catch((err) => {
         if (cancelled) return
         const msg = getApiErrorMessage(err, '加载失败，请稍后重试')
         setError(msg.includes('未找到') ? msg : '加载失败，请稍后重试')
       })
-      .finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [id])
 
-  if (loading) return <div className="hotspots-page"><p className="hotspots-status">正在加载解读…</p></div>
+  if (loading)
+    return (
+      <div className="hotspots-page">
+        <p className="hotspots-status">正在加载解读…</p>
+      </div>
+    )
   if (error || !item) {
     return (
       <div className="hotspots-page">
-        <p className="hotspots-status error" role="alert">{error || '未找到内容'}</p>
-        <Link to="/hotspots" className="hotspot-back">← 返回数说热点</Link>
+        <p className="hotspots-status error" role="alert">
+          {error || '未找到内容'}
+        </p>
+        <Link to="/hotspots" className="hotspot-back">
+          ← 返回数说热点
+        </Link>
       </div>
     )
   }
 
   return (
     <article className="hotspots-page hotspot-detail">
-      <Link to="/hotspots" className="hotspot-back">← 返回数说热点</Link>
+      <Link to="/hotspots" className="hotspot-back">
+        ← 返回数说热点
+      </Link>
 
       <header className="hotspot-detail-header">
         <div className="hotspot-detail-meta">
@@ -63,7 +81,9 @@ export default function HotspotDetail() {
 
       <section className="hotspot-section" aria-labelledby="math-link">
         <h2 id="math-link">数学从哪里进来</h2>
-        <p className="hotspot-concept-line">核心概念：<strong>{item.concept}</strong></p>
+        <p className="hotspot-concept-line">
+          核心概念：<strong>{item.concept}</strong>
+        </p>
         <div
           className="hotspot-formula"
           dangerouslySetInnerHTML={createMarkup(renderLatex(item.formula, { displayMode: true }))}
@@ -90,7 +110,13 @@ export default function HotspotDetail() {
             <video controls preload="metadata" playsInline>
               <source src={item.video.url} type="video/mp4" />
               {item.video.caption && (
-                <track kind="subtitles" src={item.video.caption} srcLang="zh" label="中文" default />
+                <track
+                  kind="subtitles"
+                  src={item.video.caption}
+                  srcLang="zh"
+                  label="中文"
+                  default
+                />
               )}
               您的浏览器不支持视频播放。
             </video>

@@ -10,6 +10,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import PageHeader from '../components/PageHeader'
 import ControlPanel from '../components/ControlPanel'
@@ -58,6 +60,31 @@ interface BayesPreset {
   mode: AnimationMode
   events: { label: string; prior: number; likelihood: number }[]
 }
+
+/** 一条 trace：只写本页真正用到的字段 */
+interface Trace {
+  x?: number[]
+  y?: number[]
+  type?: 'scatter'
+  mode?: 'lines' | 'markers' | 'lines+markers'
+  name?: string
+  fill?: string
+  fillcolor?: string
+  line?: { color?: string; width?: number; dash?: string }
+  marker?: { size?: number; opacity?: number }
+  opacity?: number
+  hoverinfo?: string
+  showlegend?: boolean
+}
+
+/** 标注与形状：plotly 的字段很宽，这里用宽松的键值对描述 */
+type Annotation = Record<string, unknown>
+
+/** 形状：分界线与条带边框 */
+type Shape = Record<string, unknown>
+
+/** 布局对象 */
+type Layout = Record<string, unknown>
 
 /** 假设的符号 */
 const SYMBOLS = ['A₁', 'A₂', 'A₃']
@@ -388,9 +415,7 @@ function resolveSharedBayes(shared: {
   // 事件表：链接里的优先。但链接里的事件表与页面初始值相同时视作「没写」，
   // 这样只带 preset 的链接也能复现整个预设。
   const explicitEvents =
-    sharedEvents && shared.events !== JSON.stringify(DEFAULT_SHARED_EVENTS)
-      ? sharedEvents
-      : null
+    sharedEvents && shared.events !== JSON.stringify(DEFAULT_SHARED_EVENTS) ? sharedEvents : null
   const list = explicitEvents ?? preset?.events ?? DEFAULT_SHARED_EVENTS
   const eventCount = shared.n === 3 ? 3 : 2
   const used = list.slice(0, Math.min(eventCount, list.length))
@@ -402,7 +427,7 @@ function resolveSharedBayes(shared: {
     rawEvidence.length > 0 &&
     rawEvidence.length <= MAX_EVIDENCE_LENGTH
       ? shared.ev
-      : preset?.evidence ?? DEFAULT_EVIDENCE
+      : (preset?.evidence ?? DEFAULT_EVIDENCE)
 
   const mode: AnimationMode = shared.mode === 'accumulate' ? 'accumulate' : 'derive'
 
@@ -482,34 +507,25 @@ export default function BayesTheorem() {
     return events.slice(0, eventCount).map((event, index) => {
       const symbol = SYMBOLS[index]
       const prior = parseProbability(event.priorText, `先验 P(${symbol})`)
-      const likelihood = parseProbability(
-        event.likelihoodText,
-        `似然 P(B|${symbol})`
-      )
+      const likelihood = parseProbability(event.likelihoodText, `似然 P(B|${symbol})`)
       return {
         symbol,
         label: event.label,
         prior: prior.value,
         likelihood: likelihood.value,
-        errors: [prior.error, likelihood.error].filter(
-          (item): item is string => item !== null
-        ),
+        errors: [prior.error, likelihood.error].filter((item): item is string => item !== null),
       }
     })
   }, [events, eventCount])
 
   /** 证据累积模式下的观测次数：由进度条决定 */
   const obsCount =
-    mode === 'accumulate'
-      ? clamp(1 + Math.round(progress * (MAX_OBS - 1)), 1, MAX_OBS)
-      : 1
+    mode === 'accumulate' ? clamp(1 + Math.round(progress * (MAX_OBS - 1)), 1, MAX_OBS) : 1
 
   const model = useMemo(() => {
     const priorSum = parsed.reduce((sum, item) => sum + item.prior, 0)
     // 先验之和应当是 1；不等于 1 时按比例归一化，并在界面上说明
-    const priorEff = parsed.map((item) =>
-      priorSum > 0 ? item.prior / priorSum : 0
-    )
+    const priorEff = parsed.map((item) => (priorSum > 0 ? item.prior / priorSum : 0))
     // 累积模式：n 次独立观测的似然是似然的 n 次方
     const likelihoodEff = parsed.map((item) =>
       mode === 'accumulate' ? Math.pow(item.likelihood, obsCount) : item.likelihood
@@ -554,10 +570,7 @@ export default function BayesTheorem() {
     })
   }, [parsed, model])
 
-  const inputErrors = useMemo(
-    () => parsed.flatMap((item) => item.errors),
-    [parsed]
-  )
+  const inputErrors = useMemo(() => parsed.flatMap((item) => item.errors), [parsed])
 
   /* ---------------------------------------------------------------------
    * 动画
@@ -625,17 +638,14 @@ export default function BayesTheorem() {
    * 控件
    * ------------------------------------------------------------------- */
 
-  const updateEvent = useCallback(
-    (index: number, patch: Partial<EventInput>) => {
-      setEvents((prev) => {
-        const next = prev.slice()
-        next[index] = { ...next[index], ...patch }
-        return next
-      })
-      setActivePresetId(null)
-    },
-    []
-  )
+  const updateEvent = useCallback((index: number, patch: Partial<EventInput>) => {
+    setEvents((prev) => {
+      const next = prev.slice()
+      next[index] = { ...next[index], ...patch }
+      return next
+    })
+    setActivePresetId(null)
+  }, [])
 
   const applyPreset = useCallback((preset: BayesPreset) => {
     const next: EventInput[] = preset.events.map((event) => ({
@@ -747,8 +757,8 @@ export default function BayesTheorem() {
   const AREA_STRIP1 = { bottom: -0.2, top: -0.11 }
   const AREA_STRIP2 = { bottom: -0.41, top: -0.32 }
 
-  const areaData: any[] = useMemo(() => {
-    const traces: any[] = []
+  const areaData: Trace[] = useMemo(() => {
+    const traces: Trace[] = []
 
     // 单位正方形：样本空间 Ω
     traces.push({
@@ -802,7 +812,13 @@ export default function BayesTheorem() {
       const width = model.joints[index] * stages.joint
       traces.push({
         x: [jointX, jointX + width, jointX + width, jointX, jointX],
-        y: [AREA_STRIP1.bottom, AREA_STRIP1.bottom, AREA_STRIP1.top, AREA_STRIP1.top, AREA_STRIP1.bottom],
+        y: [
+          AREA_STRIP1.bottom,
+          AREA_STRIP1.bottom,
+          AREA_STRIP1.top,
+          AREA_STRIP1.top,
+          AREA_STRIP1.bottom,
+        ],
         type: 'scatter',
         mode: 'lines',
         fill: 'toself',
@@ -817,10 +833,17 @@ export default function BayesTheorem() {
     // 后验条：各段宽度 = P(Aᵢ|B)，总宽 = 1
     let posteriorX = 0
     parsed.forEach((_item, index) => {
-      const width = (Number.isFinite(model.posterior[index]) ? model.posterior[index] : 0) * stages.posterior
+      const width =
+        (Number.isFinite(model.posterior[index]) ? model.posterior[index] : 0) * stages.posterior
       traces.push({
         x: [posteriorX, posteriorX + width, posteriorX + width, posteriorX, posteriorX],
-        y: [AREA_STRIP2.bottom, AREA_STRIP2.bottom, AREA_STRIP2.top, AREA_STRIP2.top, AREA_STRIP2.bottom],
+        y: [
+          AREA_STRIP2.bottom,
+          AREA_STRIP2.bottom,
+          AREA_STRIP2.top,
+          AREA_STRIP2.top,
+          AREA_STRIP2.bottom,
+        ],
         type: 'scatter',
         mode: 'lines',
         fill: 'toself',
@@ -835,8 +858,8 @@ export default function BayesTheorem() {
     return traces
   }, [parsed, model, stages])
 
-  const areaAnnotations: any[] = useMemo(() => {
-    const items: any[] = [
+  const areaAnnotations: Annotation[] = useMemo(() => {
+    const items: Annotation[] = [
       {
         ...labelStyle(INK_2),
         xref: 'paper',
@@ -985,8 +1008,8 @@ export default function BayesTheorem() {
     return items
   }, [parsed, model, stages])
 
-  const areaShapes: any[] = useMemo(() => {
-    const shapes: any[] = []
+  const areaShapes: Shape[] = useMemo(() => {
+    const shapes: Shape[] = []
     // 先验分界线
     for (let index = 1; index < parsed.length; index++) {
       shapes.push({
@@ -1021,7 +1044,7 @@ export default function BayesTheorem() {
     return shapes
   }, [parsed, model, stages])
 
-  const areaLayout: any = useMemo(
+  const areaLayout: Layout = useMemo(
     () => ({
       uirevision: 'bayes-area',
       xaxis: axisWithView(
@@ -1058,13 +1081,10 @@ export default function BayesTheorem() {
     halfHeight: 0.075,
   }
 
-  const rowYs = useMemo(
-    () => (eventCount === 3 ? [0.74, 0.5, 0.26] : [0.66, 0.34]),
-    [eventCount]
-  )
+  const rowYs = useMemo(() => (eventCount === 3 ? [0.74, 0.5, 0.26] : [0.66, 0.34]), [eventCount])
 
-  const flowShapes: any[] = useMemo(() => {
-    const shapes: any[] = []
+  const flowShapes: Shape[] = useMemo(() => {
+    const shapes: Shape[] = []
     rowYs.forEach((rowY, index) => {
       const color = BRANCH_COLORS[index]
       const alpha = stages.prior
@@ -1097,8 +1117,8 @@ export default function BayesTheorem() {
     return shapes
   }, [rowYs, stages])
 
-  const flowAnnotations: any[] = useMemo(() => {
-    const items: any[] = [
+  const flowAnnotations: Annotation[] = useMemo(() => {
+    const items: Annotation[] = [
       {
         ...labelStyle(INK_2),
         xref: 'paper',
@@ -1148,13 +1168,7 @@ export default function BayesTheorem() {
         ? fmt(model.posterior[index], 4)
         : '不可得'
 
-      const node = (
-        x: number,
-        text: string,
-        textColor: string,
-        alpha: number,
-        hover: string
-      ) => ({
+      const node = (x: number, text: string, textColor: string, alpha: number, hover: string) => ({
         ...labelStyle(withAlpha(textColor, Math.max(0.25, alpha)), {
           bordercolor: withAlpha(color, Math.max(0.25, alpha)),
           borderwidth: 1.2,
@@ -1184,10 +1198,7 @@ export default function BayesTheorem() {
           fmt(model.likelihoodEff[index], 4),
           AZURITE,
           stages.likelihood,
-          `似然 P(${evidenceName || 'B'}|${item.symbol}) = ${fmt(
-            model.likelihoodEff[index],
-            4
-          )}`
+          `似然 P(${evidenceName || 'B'}|${item.symbol}) = ${fmt(model.likelihoodEff[index], 4)}`
         )
       )
       items.push(
@@ -1222,7 +1233,11 @@ export default function BayesTheorem() {
       operators.forEach((operator) => {
         items.push({
           ...labelStyle(withAlpha(INK_2, Math.max(0.3, operator.alpha)), {
-            font: { family: PLOT_SERIF, size: 11, color: withAlpha(INK_2, Math.max(0.3, operator.alpha)) },
+            font: {
+              family: PLOT_SERIF,
+              size: 11,
+              color: withAlpha(INK_2, Math.max(0.3, operator.alpha)),
+            },
           }),
           x: operator.x,
           y: rowY + 0.115,
@@ -1236,7 +1251,7 @@ export default function BayesTheorem() {
     return items
   }, [parsed, model, stages, rowYs, mode, evidenceName])
 
-  const flowLayout: any = useMemo(
+  const flowLayout: Layout = useMemo(
     () => ({
       uirevision: 'bayes-flow',
       xaxis: axisWithView(
@@ -1259,7 +1274,7 @@ export default function BayesTheorem() {
     [treeView, flowAnnotations, flowShapes]
   )
 
-  const flowData: any[] = useMemo(
+  const flowData: Trace[] = useMemo(
     () => [
       {
         x: [0, 1],
@@ -1336,19 +1351,13 @@ export default function BayesTheorem() {
           <span
             className={
               'viz-readout-cell ' +
-              (verdicts[index] === 'support'
-                ? 'ok'
-                : verdicts[index] === 'neutral'
-                  ? ''
-                  : 'bad')
+              (verdicts[index] === 'support' ? 'ok' : verdicts[index] === 'neutral' ? '' : 'bad')
             }
             key={'posterior-' + index}
           >
             <span style={{ color: BRANCH_COLORS[index] }}>{item.symbol}</span> P(A|B) ={' '}
             <b>
-              {Number.isFinite(model.posterior[index])
-                ? fmt(model.posterior[index], 4)
-                : '不可得'}
+              {Number.isFinite(model.posterior[index]) ? fmt(model.posterior[index], 4) : '不可得'}
             </b>
           </span>
         ))}
@@ -1362,11 +1371,7 @@ export default function BayesTheorem() {
         <span
           className={
             'viz-readout-cell ' +
-            (model.totalB > 0
-              ? Math.abs(model.posteriorSum - 1) < 1e-9
-                ? 'ok'
-                : 'bad'
-              : 'bad')
+            (model.totalB > 0 ? (Math.abs(model.posteriorSum - 1) < 1e-9 ? 'ok' : 'bad') : 'bad')
           }
         >
           {model.totalB > 0 ? (
@@ -1394,8 +1399,7 @@ export default function BayesTheorem() {
           return (
             <span className={'viz-readout-cell ' + cellClass} key={'ratio-' + index}>
               <span style={{ color: BRANCH_COLORS[index] }}>{item.symbol}</span> 比值 ={' '}
-              <b>{Number.isFinite(ratio) ? fmt(ratio, 4) : '不可得'}</b> ·{' '}
-              {verdictText[verdict]}
+              <b>{Number.isFinite(ratio) ? fmt(ratio, 4) : '不可得'}</b> · {verdictText[verdict]}
             </span>
           )
         })}
@@ -1420,8 +1424,7 @@ export default function BayesTheorem() {
       if (verdict === 'unavailable') {
         return `${item.symbol}（${item.label}）的先验为 0，它与 B 的联合概率为 0，后验仍然是 0。`
       }
-      const direction =
-        verdict === 'support' ? '上升' : verdict === 'oppose' ? '下降' : '不变'
+      const direction = verdict === 'support' ? '上升' : verdict === 'oppose' ? '下降' : '不变'
       return `${item.symbol}（${item.label}）的后验 ${fmt(model.posterior[index], 4)}，比先验 ${fmt(
         model.priorEff[index],
         4
@@ -1461,9 +1464,7 @@ export default function BayesTheorem() {
   const activePreset = PRESETS.find((preset) => preset.id === activePresetId) ?? null
 
   const statusText =
-    model.totalB > 0
-      ? `P(B) = ${fmt(model.totalB, 4)} · 后验可更新`
-      : 'P(B) = 0 · 后验不可得'
+    model.totalB > 0 ? `P(B) = ${fmt(model.totalB, 4)} · 后验可更新` : 'P(B) = 0 · 后验不可得'
 
   const subtitle =
     `证据「${evidenceName || 'B'}」下：` +
@@ -1471,9 +1472,7 @@ export default function BayesTheorem() {
       .map(
         (item, index) =>
           `P(${item.symbol}|${evidenceName || 'B'}) = ${
-            Number.isFinite(model.posterior[index])
-              ? fmt(model.posterior[index], 4)
-              : '不可得'
+            Number.isFinite(model.posterior[index]) ? fmt(model.posterior[index], 4) : '不可得'
           }`
       )
       .join('，') +
@@ -1567,9 +1566,7 @@ export default function BayesTheorem() {
               {parsed.map((item, index) => (
                 <div key={item.symbol}>
                   <div className="form-group">
-                    <label>
-                      假设名称 {item.symbol}
-                    </label>
+                    <label>假设名称 {item.symbol}</label>
                     <input
                       type="text"
                       value={events[index].label}
@@ -1593,9 +1590,7 @@ export default function BayesTheorem() {
                         max={1}
                         step="0.01"
                         value={item.prior}
-                        onChange={(e) =>
-                          updateEvent(index, { priorText: e.target.value })
-                        }
+                        onChange={(e) => updateEvent(index, { priorText: e.target.value })}
                         style={{ flex: 1 }}
                       />
                       <span className="slider-value">{fmt(item.prior, 4)}</span>
@@ -1609,9 +1604,7 @@ export default function BayesTheorem() {
                       max={1}
                       step="0.01"
                       value={events[index].likelihoodText}
-                      onChange={(e) =>
-                        updateEvent(index, { likelihoodText: e.target.value })
-                      }
+                      onChange={(e) => updateEvent(index, { likelihoodText: e.target.value })}
                     />
                     <div className="slider-container">
                       <input
@@ -1620,9 +1613,7 @@ export default function BayesTheorem() {
                         max={1}
                         step="0.01"
                         value={item.likelihood}
-                        onChange={(e) =>
-                          updateEvent(index, { likelihoodText: e.target.value })
-                        }
+                        onChange={(e) => updateEvent(index, { likelihoodText: e.target.value })}
                         style={{ flex: 1 }}
                       />
                       <span className="slider-value">{fmt(item.likelihood, 4)}</span>
@@ -1699,9 +1690,7 @@ export default function BayesTheorem() {
         }
         visualization={
           <>
-            {inputErrors.length > 0 && (
-              <ErrorState message={inputErrors.join('；')} />
-            )}
+            {inputErrors.length > 0 && <ErrorState message={inputErrors.join('；')} />}
             {model.priorSum <= 0 ? (
               <div className="empty-state">
                 <div className="empty-state-icon">📐</div>
@@ -1711,73 +1700,79 @@ export default function BayesTheorem() {
                 </p>
               </div>
             ) : (
-            <VisualizationCard
-              title="贝叶斯公式可视化"
-              subtitle={subtitle}
-              rightAction={
-                <span
-                  className={'limit-status-badge ' + (model.totalB > 0 ? 'success' : 'warning')}
-                >
-                  {statusText}
-                </span>
-              }
-            >
-              <div className="viz-stage">
-                {renderReadout()}
-                <div className="visualization-plot-wrapper">
-                  <div
-                    className="bayes-panels"
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      display: 'flex',
-                      gap: '10px',
-                    }}
+              <VisualizationCard
+                title="贝叶斯公式可视化"
+                subtitle={subtitle}
+                rightAction={
+                  <span
+                    className={'limit-status-badge ' + (model.totalB > 0 ? 'success' : 'warning')}
                   >
+                    {statusText}
+                  </span>
+                }
+              >
+                <div className="viz-stage">
+                  {renderReadout()}
+                  <div className="visualization-plot-wrapper">
                     <div
+                      className="bayes-panels"
                       style={{
-                        position: 'relative',
-                        flex: '1 1 0',
-                        minWidth: 0,
-                        minHeight: 0,
+                        position: 'absolute',
+                        inset: 0,
+                        display: 'flex',
+                        gap: '10px',
                       }}
                     >
-                      <Plot
-                        data={areaData}
-                        layout={areaLayout}
-                        config={{ responsive: true, scrollZoom: true }}
-                        onRelayout={(event: any) => {
-                          const next = readViewRange(event, areaView)
-                          if (next === 'reset') setAreaView(null)
-                          else if (next) setAreaView(next)
+                      <div
+                        style={{
+                          position: 'relative',
+                          flex: '1 1 0',
+                          minWidth: 0,
+                          minHeight: 0,
                         }}
-                        style={{ width: '100%', height: '100%' }}
-                      />
-                    </div>
-                    <div
-                      style={{
-                        position: 'relative',
-                        flex: '1 1 0',
-                        minWidth: 0,
-                        minHeight: 0,
-                      }}
-                    >
-                      <Plot
-                        data={flowData}
-                        layout={flowLayout}
-                        config={{ responsive: true, scrollZoom: true }}
-                        onRelayout={(event: any) => {
-                          const next = readViewRange(event, treeView)
-                          if (next === 'reset') setTreeView(null)
-                          else if (next) setTreeView(next)
+                      >
+                        <Plot
+                          data={areaData as unknown as PlotParams['data']}
+                          layout={areaLayout as unknown as PlotParams['layout']}
+                          config={{ responsive: true, scrollZoom: true }}
+                          onRelayout={(event: PlotRelayoutEvent) => {
+                            const next = readViewRange(
+                              event as unknown as Record<string, unknown>,
+                              areaView
+                            )
+                            if (next === 'reset') setAreaView(null)
+                            else if (next) setAreaView(next)
+                          }}
+                          style={{ width: '100%', height: '100%' }}
+                        />
+                      </div>
+                      <div
+                        style={{
+                          position: 'relative',
+                          flex: '1 1 0',
+                          minWidth: 0,
+                          minHeight: 0,
                         }}
-                        style={{ width: '100%', height: '100%' }}
-                      />
+                      >
+                        <Plot
+                          data={flowData as unknown as PlotParams['data']}
+                          layout={flowLayout as unknown as PlotParams['layout']}
+                          config={{ responsive: true, scrollZoom: true }}
+                          onRelayout={(event: PlotRelayoutEvent) => {
+                            const next = readViewRange(
+                              event as unknown as Record<string, unknown>,
+                              treeView
+                            )
+                            if (next === 'reset') setTreeView(null)
+                            else if (next) setTreeView(next)
+                          }}
+                          style={{ width: '100%', height: '100%' }}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            </VisualizationCard>
+              </VisualizationCard>
             )}
           </>
         }
@@ -1891,7 +1886,8 @@ export default function BayesTheorem() {
                 <span style={{ color: GAMBOGE }}>▬</span> 联合概率 P(Aᵢ∩B)：面积图中阴影格的面积，
                 也是下方条带里一段的长度
                 <br />
-                <span style={{ color: PURPLE }}>▬</span> 后验 P(Aᵢ|B)：最下方条带按 P(B) 归一化后的宽度
+                <span style={{ color: PURPLE }}>▬</span> 后验 P(Aᵢ|B)：最下方条带按 P(B)
+                归一化后的宽度
                 <br />
                 <span style={{ color: INK_3 }}>┄</span> 单位正方形的边界、先验分界线与条带的总宽
                 <br />
@@ -1908,8 +1904,8 @@ export default function BayesTheorem() {
               </p>
               <p>
                 <strong>先验不能为零以外的「未知」：</strong>
-                先验为 0 的假设永远不会在后验里出现（联合概率恒为 0）；
-                先验之和必须是 1，否则说明假设没有穷尽样本空间。
+                先验为 0 的假设永远不会在后验里出现（联合概率恒为 0）； 先验之和必须是
+                1，否则说明假设没有穷尽样本空间。
               </p>
               <p>
                 <strong>分母为零时后验不可得：</strong>
@@ -1918,8 +1914,8 @@ export default function BayesTheorem() {
               </p>
               <p>
                 <strong>独立观测才能连乘：</strong>
-                证据累积模式把 n 次观测当作独立重复，概率连乘；
-                若几次观测并不独立，似然不能简单地取 n 次方。
+                证据累积模式把 n 次观测当作独立重复，概率连乘； 若几次观测并不独立，似然不能简单地取
+                n 次方。
               </p>
             </CollapsibleSection>
           </>

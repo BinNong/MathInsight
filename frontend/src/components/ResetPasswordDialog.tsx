@@ -42,7 +42,13 @@ export default function ResetPasswordDialog({ userId, username, onClose, onSucce
   }
 
   return (
-    <div className="pwd-overlay" role="presentation" onMouseDown={() => { if (!busy) onClose() }}>
+    <div
+      className="pwd-overlay"
+      role="presentation"
+      onMouseDown={() => {
+        if (!busy) onClose()
+      }}
+    >
       <div
         className="pwd-dialog"
         role="dialog"
@@ -53,13 +59,21 @@ export default function ResetPasswordDialog({ userId, username, onClose, onSucce
         <h2 className="pwd-title">重置「{username}」的密码</h2>
         {done ? (
           <>
-            <p className="pwd-done" role="status">密码已重置，请告知该用户使用新密码登录。</p>
+            <p className="pwd-done" role="status">
+              密码已重置，请告知该用户使用新密码登录。
+            </p>
             <p className="pwd-hint">该用户原有的登录令牌仍然有效，直到过期或被停用。</p>
-            <button type="button" className="pwd-submit" onClick={onClose}>完成</button>
+            <button type="button" className="pwd-submit" onClick={onClose}>
+              完成
+            </button>
           </>
         ) : (
           <form onSubmit={handleSubmit}>
-            {error && <p className="pwd-error" role="alert">{error}</p>}
+            {error && (
+              <p className="pwd-error" role="alert">
+                {error}
+              </p>
+            )}
             <label className="pwd-field">
               <span>新密码（至少 8 位）</span>
               <input
@@ -83,7 +97,9 @@ export default function ResetPasswordDialog({ userId, username, onClose, onSucce
               />
             </label>
             <div className="pwd-actions">
-              <button type="button" className="pwd-cancel" onClick={onClose} disabled={busy}>取消</button>
+              <button type="button" className="pwd-cancel" onClick={onClose} disabled={busy}>
+                取消
+              </button>
               <button type="submit" className="pwd-submit" disabled={busy}>
                 {busy ? '重置中…' : '确认重置'}
               </button>

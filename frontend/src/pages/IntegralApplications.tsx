@@ -13,6 +13,8 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import PageHeader from '../components/PageHeader'
 import ControlPanel from '../components/ControlPanel'
@@ -36,6 +38,46 @@ import {
 } from '../lib/plotTheme'
 import { fmt, labelStyle } from '../lib/plotAnnotations'
 import { useShareState } from '../lib/shareState'
+
+/* =========================================================
+   零、绘图类型：只写本页真正用到的字段
+   ========================================================= */
+
+/**
+ * 一条二维 trace 的描述：只写本页真正用到的字段。
+ * plotly 的 Data 是庞大的联合类型，页面里的字面量直接标注满足不了，
+ * 这里用本页自己的宽松描述，交给 Plot 组件时统一断言。
+ */
+interface Trace {
+  x?: Array<number | null>
+  y?: Array<number | null>
+  type?: string
+  mode?: string
+  name?: string
+  line?: { color?: string; width?: number; dash?: string }
+  fill?: string
+  fillcolor?: string
+  hoverinfo?: string
+  showlegend?: boolean
+  yaxis?: string
+}
+
+/** 三维旋转体曲面的一条 trace */
+interface SurfaceTrace {
+  type: 'surface'
+  x: number[]
+  y: number[]
+  z: number[][]
+  colorscale: Array<[number, string]>
+  showscale: boolean
+  opacity: number
+  name: string
+  hoverinfo: string
+  showlegend: boolean
+}
+
+/** 标注：plotly 的字段很宽，这里用宽松的键值对描述 */
+type Annotation = Record<string, unknown>
 
 /* =========================================================
    一、表达式求值：白名单解析器，不用 eval
@@ -443,7 +485,8 @@ function computeArea(
     return {
       ...base,
       crossings,
-      message: '被积函数 f − g 在这个区间内有取不到值的地方，积分不可得（试试缩小区间或换一个函数）',
+      message:
+        '被积函数 f − g 在这个区间内有取不到值的地方，积分不可得（试试缩小区间或换一个函数）',
     }
   }
   const doubled = integrate(n * 2)
@@ -500,12 +543,7 @@ function computeVolume(
   return { ok: true, message: null, value, value2n, axis, radiusMax }
 }
 
-function computeArcLength(
-  f: Expression | null,
-  lo: number,
-  hi: number,
-  n: number
-): ArcCalc {
+function computeArcLength(f: Expression | null, lo: number, hi: number, n: number): ArcCalc {
   const base: ArcCalc = {
     ok: false,
     message: null,
@@ -599,12 +637,7 @@ function computeArcLength(
 }
 
 /** 折线法（多边形法）的弦长之和 */
-function polygonWithCount(
-  f: Expression,
-  lo: number,
-  hi: number,
-  steps: number
-): number | null {
+function polygonWithCount(f: Expression, lo: number, hi: number, steps: number): number | null {
   const h = (hi - lo) / steps
   let total = 0
   let prev = f(lo)
@@ -618,12 +651,7 @@ function polygonWithCount(
   return total
 }
 
-function computeAverage(
-  f: Expression | null,
-  lo: number,
-  hi: number,
-  n: number
-): AverageCalc {
+function computeAverage(f: Expression | null, lo: number, hi: number, n: number): AverageCalc {
   const base: AverageCalc = {
     ok: false,
     message: null,
@@ -656,12 +684,7 @@ function computeAverage(
 }
 
 /** 积分中值定理：找一个 ξ 使 f(ξ) ≈ 平均值 */
-function findMeanPoint(
-  f: Expression,
-  lo: number,
-  hi: number,
-  average: number
-): number | null {
+function findMeanPoint(f: Expression, lo: number, hi: number, average: number): number | null {
   const samples = 400
   const h = (hi - lo) / samples
   let prevX = lo
@@ -695,12 +718,7 @@ function findMeanPoint(
   return null
 }
 
-function computeWork(
-  f: Expression | null,
-  lo: number,
-  hi: number,
-  n: number
-): WorkCalc {
+function computeWork(f: Expression | null, lo: number, hi: number, n: number): WorkCalc {
   const base: WorkCalc = {
     ok: false,
     message: null,
@@ -1090,7 +1108,7 @@ function buildRevolutionSurface(
   const ts: number[] = []
   for (let i = 0; i <= steps; i += 1) ts.push(t0 + ((t1 - t0) * i) / steps)
   const vs: number[] = []
-  for (let i = 0; i <= steps; i += 1) vs.push(-radiusMax + ((2 * radiusMax) * i) / steps)
+  for (let i = 0; i <= steps; i += 1) vs.push(-radiusMax + (2 * radiusMax * i) / steps)
   const z: number[][] = []
   for (let i = 0; i < vs.length; i += 1) {
     const row: number[] = []
@@ -1232,7 +1250,8 @@ export default function IntegralApplications() {
 
   // 绘图用的曲线采样
   const curve = useMemo(() => {
-    if (!compiled.f) return { x: [] as number[], f: [] as (number | null)[], g: [] as (number | null)[] }
+    if (!compiled.f)
+      return { x: [] as number[], f: [] as (number | null)[], g: [] as (number | null)[] }
     const pad = span * 0.06
     const start = lo - pad
     const end = hi + pad
@@ -1387,10 +1406,7 @@ export default function IntegralApplications() {
       const nodes = calc.arclength.nodes
       if (nodes.x.length === 0) return null
       const step = (hi - lo) / (nodes.x.length - 1)
-      const index = Math.min(
-        nodes.x.length - 1,
-        Math.max(0, Math.round((x - lo) / step))
-      )
+      const index = Math.min(nodes.x.length - 1, Math.max(0, Math.round((x - lo) / step)))
       // 用折线法累计：与端点导数无界时用的弧长算法保持一致
       let prevY = compiled.f(lo)
       if (!Number.isFinite(prevY)) return null
@@ -1410,7 +1426,18 @@ export default function IntegralApplications() {
       return integral / (x - lo)
     }
     return compositeSimpson(compiled.f, lo, x, steps)
-  }, [compiled, app, state.n, state.axis, sweepX, degenerate, calc.area.crossings, calc.arclength.nodes, lo, hi])
+  }, [
+    compiled,
+    app,
+    state.n,
+    state.axis,
+    sweepX,
+    degenerate,
+    calc.area.crossings,
+    calc.arclength.nodes,
+    lo,
+    hi,
+  ])
 
   // 当前应用的计算结果
   const currentCalc = calc[app]
@@ -1421,9 +1448,7 @@ export default function IntegralApplications() {
   const exact = state.exact
   const exactDiff = exact !== null && currentValue !== null ? Math.abs(currentValue - exact) : null
   const exactRelative =
-    exactDiff !== null && exact !== null
-      ? exactDiff / Math.max(1e-12, Math.abs(exact))
-      : null
+    exactDiff !== null && exact !== null ? exactDiff / Math.max(1e-12, Math.abs(exact)) : null
   const exactOk = exactRelative !== null && exactRelative <= EXACT_TOLERANCE
 
   // 收敛情况：n 与 2n 的相对差
@@ -1436,8 +1461,8 @@ export default function IntegralApplications() {
   /* ---------------- 图表数据 ---------------- */
 
   const plotData = useMemo(() => {
-    if (!compiled.f || reversed) return [] as any[]
-    const traces: any[] = []
+    if (!compiled.f || reversed) return [] as Trace[]
+    const traces: Trace[] = []
     const fCurve = {
       x: curve.x,
       y: curve.f,
@@ -1683,7 +1708,7 @@ export default function IntegralApplications() {
       radiusMax
     )
     if (!surface) return null
-    const upper: any = {
+    const upper: SurfaceTrace = {
       type: 'surface',
       x: surface.x,
       y: surface.y,
@@ -1695,7 +1720,7 @@ export default function IntegralApplications() {
       hoverinfo: 'skip',
       showlegend: false,
     }
-    const lower: any = {
+    const lower: SurfaceTrace = {
       ...upper,
       z: surface.z.map((row) => row.map((value) => -value)),
     }
@@ -1705,8 +1730,8 @@ export default function IntegralApplications() {
   /* ---------------- 图上标注 ---------------- */
 
   const annotations = useMemo(() => {
-    if (!compiled.f || reversed) return [] as any[]
-    const items: any[] = []
+    if (!compiled.f || reversed) return [] as Annotation[]
+    const items: Annotation[] = []
 
     // 区间端点
     items.push({
@@ -1789,9 +1814,7 @@ export default function IntegralApplications() {
         yanchor: 'top',
         text:
           'L = ∫√(1+f′²)dx；' +
-          (calc.arclength.improper
-            ? '端点处 f′ 不存在，用折线法近似'
-            : 'f′ 由中心差分求得'),
+          (calc.arclength.improper ? '端点处 f′ 不存在，用折线法近似' : 'f′ 由中心差分求得'),
       })
     } else if (app === 'average') {
       items.push({
@@ -1843,17 +1866,14 @@ export default function IntegralApplications() {
       showspikes: false,
     }
     const yTitle =
-      app === 'arclength'
-        ? 'f(x)'
-        : app === 'volume'
-          ? 'y'
-          : app === 'work'
-            ? 'F(x)'
-            : 'y'
-    const layout: any = {
+      app === 'arclength' ? 'f(x)' : app === 'volume' ? 'y' : app === 'work' ? 'F(x)' : 'y'
+    const layout: Record<string, unknown> = {
       uirevision: `integral-${app}-${state.f}-${state.g}-${state.a}-${state.b}-${state.axis}`,
       xaxis: axisWithView(axisBase, viewRange?.x ?? defaultView?.x),
-      yaxis: axisWithView({ title: { text: yTitle }, zeroline: true, showspikes: false }, viewRange?.y ?? defaultView?.y),
+      yaxis: axisWithView(
+        { title: { text: yTitle }, zeroline: true, showspikes: false },
+        viewRange?.y ?? defaultView?.y
+      ),
       showlegend: false,
       dragmode: 'pan',
       autosize: true,
@@ -1925,10 +1945,7 @@ export default function IntegralApplications() {
     rows.push({
       side: '分段',
       color: INDIGO,
-      cells: [
-        { text: 'n = ' + state.n },
-        { text: '方法 = 复合辛普森' },
-      ],
+      cells: [{ text: 'n = ' + state.n }, { text: '方法 = 复合辛普森' }],
     })
     rows.push({
       side: '结果',
@@ -1936,9 +1953,7 @@ export default function IntegralApplications() {
       cells: [
         {
           text:
-            meta.resultLabel +
-            ' = ' +
-            (currentValue === null ? '不可得' : fmt(currentValue, 6)),
+            meta.resultLabel + ' = ' + (currentValue === null ? '不可得' : fmt(currentValue, 6)),
         },
       ],
     })
@@ -1957,15 +1972,13 @@ export default function IntegralApplications() {
     }
     if (app === 'arclength') {
       rows[rows.length - 1].cells.push({
-        text:
-          calc.arclength.improper
-            ? '端点 f′ 不存在 · 折线法'
-            : 'f′ 用中心差分求得',
+        text: calc.arclength.improper ? '端点 f′ 不存在 · 折线法' : 'f′ 用中心差分求得',
       })
     }
     if (app === 'average') {
       rows[rows.length - 1].cells.push({
-        text: '∫f dx = ' + (calc.average.integral === null ? '不可得' : fmt(calc.average.integral, 6)),
+        text:
+          '∫f dx = ' + (calc.average.integral === null ? '不可得' : fmt(calc.average.integral, 6)),
       })
       rows[rows.length - 1].cells.push({
         text: 'ξ ≈ ' + (calc.average.xi === null ? '未找到' : fmt(calc.average.xi, 4)),
@@ -2075,7 +2088,9 @@ export default function IntegralApplications() {
     const parts = [meta.resultLabel + ' = ' + fmt(currentValue, 5)]
     if (exact !== null) {
       parts.push(
-        '相对偏差 ' + (exactRelative === null ? '—' : fmt(exactRelative, 3)) + (exactOk ? ' ✓' : ' ✗')
+        '相对偏差 ' +
+          (exactRelative === null ? '—' : fmt(exactRelative, 3)) +
+          (exactOk ? ' ✓' : ' ✗')
       )
     }
     if (convergenceDiff !== null) {
@@ -2108,13 +2123,11 @@ export default function IntegralApplications() {
       )
     }
     if (app === 'area') {
-      const signedAbs =
-        calc.area.signed === null ? null : Math.abs(calc.area.signed)
+      const signedAbs = calc.area.signed === null ? null : Math.abs(calc.area.signed)
       const sameAsArea =
         signedAbs !== null &&
         calc.area.area !== null &&
-        Math.abs(calc.area.area - signedAbs) <=
-          1e-9 * Math.max(1, Math.abs(calc.area.area))
+        Math.abs(calc.area.area - signedAbs) <= 1e-9 * Math.max(1, Math.abs(calc.area.area))
       parts.push(
         '带符号积分是 ' +
           (calc.area.signed === null ? '不可得' : fmt(calc.area.signed, 6)) +
@@ -2167,8 +2180,7 @@ export default function IntegralApplications() {
       const sameAsTotal =
         netAbs !== null &&
         calc.work.total !== null &&
-        Math.abs(calc.work.total - netAbs) <=
-          1e-9 * Math.max(1, Math.abs(calc.work.total))
+        Math.abs(calc.work.total - netAbs) <= 1e-9 * Math.max(1, Math.abs(calc.work.total))
       parts.push(
         '净做功是 ∫F dx（正负抵消后的结果），总做功是 ∫|F| dx；' +
           (sameAsTotal
@@ -2176,15 +2188,15 @@ export default function IntegralApplications() {
             : '两者不相等，说明力的方向在途中反过。')
       )
     }
-    parts.push(
-      '数值积分由页面本地计算，非后端接口；分段数 n 越大越精确。'
-    )
+    parts.push('数值积分由页面本地计算，非后端接口；分段数 n 越大越精确。')
     return <p className="viz-note">{parts.join(' ')}</p>
   }
 
   const hasError = Boolean(compiled.error) || reversed
   const errorMessage = compiled.error
-    ? '表达式无法解析：' + compiled.error + '（可用 x、+ − × ÷、** 以及 sin cos tan exp log sqrt abs）'
+    ? '表达式无法解析：' +
+      compiled.error +
+      '（可用 x、+ − × ÷、** 以及 sin cos tan exp log sqrt abs）'
     : reversed
       ? '积分下限 a 大于上限 b：请把区间改成 [b, a]（可以在下方点「交换 a、b」）'
       : null
@@ -2217,7 +2229,11 @@ export default function IntegralApplications() {
                 >
                   {isPlaying ? '暂停' : '播放扫描动画'}
                 </button>
-                <button className="btn btn-secondary btn-sm" onClick={resetAnimation} disabled={hasError}>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={resetAnimation}
+                  disabled={hasError}
+                >
                   复位到 a
                 </button>
                 <div className="limit-speed-control">
@@ -2310,7 +2326,10 @@ export default function IntegralApplications() {
                   value={state.n}
                   onChange={(e) => update({ n: parseInt(e.target.value) }, false)}
                 />
-                <div className="form-helper" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <div
+                  className="form-helper"
+                  style={{ display: 'flex', justifyContent: 'space-between' }}
+                >
                   <span>{MIN_N}</span>
                   <span>1024</span>
                   <span>{MAX_N}</span>
@@ -2397,11 +2416,14 @@ export default function IntegralApplications() {
                   {renderReadout()}
                   <div className="visualization-plot-wrapper">
                     <Plot
-                      data={plotData}
-                      layout={plotLayout}
+                      data={plotData as unknown as PlotParams['data']}
+                      layout={plotLayout as unknown as PlotParams['layout']}
                       config={{ responsive: true, scrollZoom: true }}
-                      onRelayout={(event: any) => {
-                        const next = readViewRange(event, viewRange)
+                      onRelayout={(event: PlotRelayoutEvent) => {
+                        const next = readViewRange(
+                          event as unknown as Record<string, unknown>,
+                          viewRange
+                        )
                         if (next === 'reset') setViewRange(null)
                         else if (next) setViewRange(next)
                       }}
@@ -2411,7 +2433,7 @@ export default function IntegralApplications() {
                   {app === 'volume' && volume3d && (
                     <div className="visualization-plot-wrapper">
                       <Plot
-                        data={volume3d}
+                        data={volume3d as unknown as PlotParams['data']}
                         layout={volume3dLayout}
                         config={{ responsive: true }}
                         style={{ width: '100%', height: '100%' }}
@@ -2491,11 +2513,9 @@ export default function IntegralApplications() {
                 )}
                 {app === 'volume' && (
                   <>
-                    <span style={{ color: INDIGO }}>▧</span> 阴影：被旋转的区域（曲线与 x 轴
-                    之间）
+                    <span style={{ color: INDIGO }}>▧</span> 阴影：被旋转的区域（曲线与 x 轴 之间）
                     <br />
-                    <span style={{ color: GAMBOGE }}>│</span> 母线：圆盘法画竖直线，壳层法画
-                    水平线
+                    <span style={{ color: GAMBOGE }}>│</span> 母线：圆盘法画竖直线，壳层法画 水平线
                     <br />
                     <span style={{ color: AZURITE }}>▨</span> 三维曲面：旋转体的表面，随进度
                     沿旋转轴长出来
@@ -2522,8 +2542,7 @@ export default function IntegralApplications() {
                 )}
                 {app === 'work' && (
                   <>
-                    <span style={{ color: MALACHITE }}>▧</span> 力为正时在 x 轴上方的部分（正
-                    做功）
+                    <span style={{ color: MALACHITE }}>▧</span> 力为正时在 x 轴上方的部分（正 做功）
                     <br />
                     <span style={{ color: PURPLE }}>▧</span> 力为负时在 x 轴下方的部分（负做功）
                     <br />
@@ -2538,8 +2557,7 @@ export default function IntegralApplications() {
                 平面图形面积：A = ∫ₐᵇ |f(x) − g(x)| dx。区间内两曲线相交时必须分段，否则
                 上下会互相抵消。
                 <br />
-                旋转体体积：绕 x 轴用圆盘法 V = π∫ₐᵇ f² dx；绕 y 轴用壳层法 V = 2π∫ₐᵇ
-                |x||f(x)| dx。
+                旋转体体积：绕 x 轴用圆盘法 V = π∫ₐᵇ f² dx；绕 y 轴用壳层法 V = 2π∫ₐᵇ |x||f(x)| dx。
                 <br />
                 曲线弧长：L = ∫ₐᵇ √(1 + f′(x)²) dx，f′ 用中心差分数值求导。
                 <br />

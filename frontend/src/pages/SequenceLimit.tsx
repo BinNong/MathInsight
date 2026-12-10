@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import { calculusApi } from '../services/api'
 import { debounce } from '../utils/timing'
@@ -13,6 +15,54 @@ import CollapsibleSection from '../components/CollapsibleSection'
 import { AZURITE, CINNABAR, GAMBOGE, INK, MALACHITE } from '../lib/plotTheme'
 import { fmt, labelStyle } from '../lib/plotAnnotations'
 import { useShareState } from '../lib/shareState'
+
+/**
+ * 一条曲线的描述。只写本页真正用到的字段，避免 any。
+ */
+interface Trace {
+  x?: number[]
+  y?: Array<number | null>
+  type?: 'scatter'
+  mode?: 'lines' | 'markers' | 'lines+markers'
+  name?: string
+  line?: { color?: string; width?: number; dash?: string; opacity?: number }
+  marker?: {
+    color?: string
+    size?: number
+    symbol?: string
+    opacity?: number
+    line?: { color?: string; width?: number }
+  }
+  hoverinfo?: string
+  showlegend?: boolean
+}
+
+/** 图上标注与形状：plotly 的字段很宽，这里用宽松的键值对描述 */
+type Annotation = Record<string, unknown>
+type Shape = Record<string, unknown>
+
+/** 坐标轴配置：标题、零线、尖刺与视口范围 */
+interface AxisSpec {
+  title: string
+  zeroline: boolean
+  showspikes: boolean
+  autorange: boolean
+  range?: [number, number]
+}
+
+/** 本页的图表布局：字段名与 plotly 的 layout 对齐 */
+interface PlotLayout {
+  uirevision: string
+  xaxis: AxisSpec
+  yaxis: AxisSpec
+  showlegend: boolean
+  hovermode: string
+  dragmode: string
+  autosize: boolean
+  annotations: Annotation[]
+  shapes: Shape[]
+  margin: { t: number; r: number; b: number; l: number }
+}
 
 interface SequenceTerm {
   n: number
@@ -87,9 +137,7 @@ export default function SequenceLimit() {
     isValidSequenceExpression(shared.seq) ? shared.seq : '1/n'
   )
   const [epsilon, setEpsilon] = useState(() => Math.min(1, Math.max(0.05, shared.eps)))
-  const [maxTerms, setMaxTerms] = useState(() =>
-    Math.round(Math.min(120, Math.max(10, shared.n)))
-  )
+  const [maxTerms, setMaxTerms] = useState(() => Math.round(Math.min(120, Math.max(10, shared.n))))
   const [assumedLimit, setAssumedLimit] = useState<number | null>(null)
   const [data, setData] = useState<SequenceLimitData | null>(null)
   const [loading, setLoading] = useState(false)
@@ -224,8 +272,7 @@ export default function SequenceLimit() {
   const A = data?.limit ?? null
   const N = data?.N ?? null
   const currentValue = currentTerm?.value ?? null
-  const deviation =
-    A !== null && currentValue !== null ? Math.abs(currentValue - A) : null
+  const deviation = A !== null && currentValue !== null ? Math.abs(currentValue - A) : null
   const insideBand = deviation !== null && data !== null ? deviation < data.epsilon : null
 
   // 默认视野：框住 ε 带与前几项，不要被整条数列撑开
@@ -254,7 +301,7 @@ export default function SequenceLimit() {
     }
   }, [data])
 
-  const plotData: any[] = data
+  const plotData: Trace[] = data
     ? [
         // 还没走到的项：淡化显示，让用户看到整体走向
         {
@@ -281,7 +328,7 @@ export default function SequenceLimit() {
         },
         // 极限线 A
         ...(A !== null
-          ? [
+          ? ([
               {
                 x: [0, nMax + 1],
                 y: [A, A],
@@ -292,11 +339,11 @@ export default function SequenceLimit() {
                 hoverinfo: 'y',
                 showlegend: false,
               },
-            ]
+            ] satisfies Trace[])
           : []),
         // 当前项到极限线的偏差线段：落在 ε 带内为石绿，跑出去为墨色
         ...(currentTerm && A !== null && currentValue !== null
-          ? [
+          ? ([
               {
                 x: [currentTerm.n, currentTerm.n],
                 y: [currentValue, A],
@@ -311,11 +358,11 @@ export default function SequenceLimit() {
                 hoverinfo: 'skip',
                 showlegend: false,
               },
-            ]
+            ] satisfies Trace[])
           : []),
         // 当前项
         ...(currentTerm
-          ? [
+          ? ([
               {
                 x: [currentTerm.n],
                 y: [currentTerm.value],
@@ -331,12 +378,12 @@ export default function SequenceLimit() {
                 hoverinfo: 'name+x+y',
                 showlegend: false,
               },
-            ]
+            ] satisfies Trace[])
           : []),
       ]
     : []
 
-  const annotations: any[] = data
+  const annotations: Annotation[] = data
     ? [
         ...(A !== null
           ? [
@@ -386,7 +433,7 @@ export default function SequenceLimit() {
       ]
     : []
 
-  const shapes: any[] = data
+  const shapes: Shape[] = data
     ? [
         ...(A !== null
           ? [
@@ -420,7 +467,7 @@ export default function SequenceLimit() {
       ]
     : []
 
-  const layout: any = data
+  const layout: Partial<PlotLayout> = data
     ? {
         uirevision: 'sequence-' + sequence + '-' + (assumedLimit ?? 'auto'),
         xaxis: axisWithView(
@@ -468,7 +515,9 @@ export default function SequenceLimit() {
             </>
           )}
         </span>
-        <span className={'viz-readout-cell ' + (N === null ? '' : currentTerm.n >= N ? 'ok' : 'bad')}>
+        <span
+          className={'viz-readout-cell ' + (N === null ? '' : currentTerm.n >= N ? 'ok' : 'bad')}
+        >
           {N === null ? (
             '找不到 N'
           ) : (
@@ -492,12 +541,20 @@ export default function SequenceLimit() {
     }
     if (data.assumed) {
       return (
-        'A = ' + fmt(data.limit) + ' 不是这个数列的极限（实际趋于 ' + fmt(data.computed_limit) + '）：找不到 N'
+        'A = ' +
+        fmt(data.limit) +
+        ' 不是这个数列的极限（实际趋于 ' +
+        fmt(data.computed_limit) +
+        '）：找不到 N'
       )
     }
     if (data.has_limit) {
       return (
-        '收敛到 ' + fmt(data.limit) + '，但前 ' + data.scan_terms + ' 项里一直有项跑出 ε 带：N 超出扫描范围'
+        '收敛到 ' +
+        fmt(data.limit) +
+        '，但前 ' +
+        data.scan_terms +
+        ' 项里一直有项跑出 ε 带：N 超出扫描范围'
       )
     }
     return '这个数列不收敛（或趋于无穷）：找不到 N'
@@ -666,9 +723,7 @@ export default function SequenceLimit() {
                 loading={isUpdating}
                 rightAction={
                   <div className="limit-status-badge-wrapper">
-                    <span
-                      className={'limit-status-badge ' + (data.exists ? 'success' : 'warning')}
-                    >
+                    <span className={'limit-status-badge ' + (data.exists ? 'success' : 'warning')}>
                       {statusText}
                     </span>
                   </div>
@@ -678,11 +733,14 @@ export default function SequenceLimit() {
                   {renderReadout()}
                   <div className="visualization-plot-wrapper">
                     <Plot
-                      data={plotData}
-                      layout={layout}
+                      data={plotData as unknown as PlotParams['data']}
+                      layout={layout as unknown as PlotParams['layout']}
                       config={{ responsive: true, scrollZoom: true }}
-                      onRelayout={(event: any) => {
-                        const next = readViewRange(event, viewRange)
+                      onRelayout={(event: PlotRelayoutEvent) => {
+                        const next = readViewRange(
+                          event as unknown as Record<string, unknown>,
+                          viewRange
+                        )
                         if (next === 'reset') setViewRange(null)
                         else if (next) setViewRange(next)
                       }}
@@ -729,7 +787,10 @@ export default function SequenceLimit() {
                     <span>最后一个反例</span>
                     <span>
                       {data.last_violation
-                        ? 'n = ' + data.last_violation.n + '，aₙ = ' + fmt(data.last_violation.value)
+                        ? 'n = ' +
+                          data.last_violation.n +
+                          '，aₙ = ' +
+                          fmt(data.last_violation.value)
                         : '无'}
                     </span>
                   </div>
@@ -740,8 +801,8 @@ export default function SequenceLimit() {
                 </div>
                 {!data.exists && (
                   <p className="viz-note">
-                    ε-N 定义要求：存在 N，使得 n ≥ N 时 |aₙ − A| &lt; ε 恒成立。
-                    这里在前 {data.scan_terms} 项里一直能找到跑出 ε 带的项，所以没有这样的 N。
+                    ε-N 定义要求：存在 N，使得 n ≥ N 时 |aₙ − A| &lt; ε 恒成立。 这里在前{' '}
+                    {data.scan_terms} 项里一直能找到跑出 ε 带的项，所以没有这样的 N。
                     震荡数列确实如此；收敛很慢的数列也可能只是 N 太大，超出了扫描范围。
                   </p>
                 )}

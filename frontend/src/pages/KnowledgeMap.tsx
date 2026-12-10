@@ -41,7 +41,8 @@ const SUBJECT_COLORS: Record<string, string> = {
   probability: '#b07d1f',
 }
 
-const subjectColor = (key: string, fallback?: string) => SUBJECT_COLORS[key] ?? fallback ?? '#746d5f'
+const subjectColor = (key: string, fallback?: string) =>
+  SUBJECT_COLORS[key] ?? fallback ?? '#746d5f'
 
 /** 节点标签用衬线体，带一圈纸色描边，压在连线上也读得清 */
 const NODE_FONT = {
@@ -157,10 +158,13 @@ export default function KnowledgeMap() {
         const subject = graph.subjects[n.subject]
         const mastery = conceptMastery(n.id, masteryTopics)
         const byMastery = colorByMastery && mastery.level > 0
-        const nodeColor = byMastery ? MASTERY_COLORS[mastery.level] : subjectColor(n.subject, subject?.color)
-        const masteryTip = mastery.answered > 0
-          ? `<br/>掌握度：${MASTERY_LABEL[mastery.level]}（${mastery.correct}/${mastery.answered}）`
-          : ''
+        const nodeColor = byMastery
+          ? MASTERY_COLORS[mastery.level]
+          : subjectColor(n.subject, subject?.color)
+        const masteryTip =
+          mastery.answered > 0
+            ? `<br/>掌握度：${MASTERY_LABEL[mastery.level]}（${mastery.correct}/${mastery.answered}）`
+            : ''
         return {
           id: n.id,
           label: n.name,
@@ -487,7 +491,10 @@ export default function KnowledgeMap() {
                 <span
                   className="subject-badge"
                   style={{
-                    background: subjectColor(conceptDetail.subject, graph.subjects[conceptDetail.subject]?.color),
+                    background: subjectColor(
+                      conceptDetail.subject,
+                      graph.subjects[conceptDetail.subject]?.color
+                    ),
                   }}
                 >
                   {graph.subjects[conceptDetail.subject]?.name || conceptDetail.subject}
@@ -640,18 +647,20 @@ export default function KnowledgeMap() {
       </div>
 
       <div className="knowledge-map-legend">
-        {!colorByMastery && Object.entries(graph.subjects).map(([key, s]) => (
-          <div key={key} className="legend-item">
-            <span className="legend-dot" style={{ background: subjectColor(key, s.color) }} />
-            <span>{s.name}</span>
-          </div>
-        ))}
-        {colorByMastery && MASTERY_LABEL.slice(1).map((label, i) => (
-          <div key={label} className="legend-item">
-            <span className="legend-dot" style={{ background: MASTERY_COLORS[i + 1] }} />
-            <span>{label}</span>
-          </div>
-        ))}
+        {!colorByMastery &&
+          Object.entries(graph.subjects).map(([key, s]) => (
+            <div key={key} className="legend-item">
+              <span className="legend-dot" style={{ background: subjectColor(key, s.color) }} />
+              <span>{s.name}</span>
+            </div>
+          ))}
+        {colorByMastery &&
+          MASTERY_LABEL.slice(1).map((label, i) => (
+            <div key={label} className="legend-item">
+              <span className="legend-dot" style={{ background: MASTERY_COLORS[i + 1] }} />
+              <span>{label}</span>
+            </div>
+          ))}
         <label className="legend-toggle">
           <input
             type="checkbox"

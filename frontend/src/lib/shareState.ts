@@ -20,7 +20,13 @@ export type ShareParams = Record<string, ShareValue>
  * 没有这一步，useShareState({ ev: true }) 会把 T 推断成 { ev: true }，
  * 之后 publish 一个 boolean 就会被类型系统拒掉。
  */
-type Widen<V> = V extends boolean ? boolean : V extends number ? number : V extends string ? string : V
+type Widen<V> = V extends boolean
+  ? boolean
+  : V extends number
+    ? number
+    : V extends string
+      ? string
+      : V
 type Widened<T> = { [K in keyof T]: Widen<T[K]> }
 
 /** 按默认值的类型解析单个值；缺失或非法一律回退到默认值 */
@@ -106,9 +112,7 @@ export function parseJsonParam<T>(
  * 用法：
  *   const mean = parseJsonParam(shared.mean, DEFAULT_MEAN, isNumberRecord(DEFAULT_MEAN))
  */
-export function isNumberRecord<T extends object>(
-  defaults: T
-): (value: unknown) => value is T {
+export function isNumberRecord<T extends object>(defaults: T): (value: unknown) => value is T {
   const keys = Object.keys(defaults)
   return (value: unknown): value is T => {
     if (typeof value !== 'object' || value === null) return false

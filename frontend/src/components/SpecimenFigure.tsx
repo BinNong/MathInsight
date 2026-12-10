@@ -1,5 +1,9 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import './SpecimenFigure.css'
+import { SPECIMENS_FOUNDATION } from './specimens/foundation'
+import { SPECIMENS_LINEAR_ALGEBRA } from './specimens/linearAlgebra'
+import { SPECIMENS_PROBABILITY } from './specimens/probability'
+import { SPECIMENS_CALCULUS_EXTRA } from './specimens/calculusExtra'
 
 /**
  * 数学标本
@@ -15,71 +19,21 @@ import './SpecimenFigure.css'
  * 动画只在一张卡片被悬停时运行，离开即复位；系统开启"减少动态效果"时不运行。
  */
 
-const PX = { l: 14, r: 146, t: 10, b: 78 }
-const TAU = Math.PI * 2
-
-interface Frame {
-  x0: number
-  x1: number
-  y0: number
-  y1: number
-}
-
-const fx = (x: number, f: Frame) => PX.l + ((x - f.x0) / (f.x1 - f.x0)) * (PX.r - PX.l)
-const fy = (y: number, f: Frame) => PX.b - ((y - f.y0) / (f.y1 - f.y0)) * (PX.b - PX.t)
-const n1 = (v: number) => v.toFixed(1)
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
-
-/** 把函数在窗口内采样成折线；离开窗口的部分不画（多项式发散时不会在边界上拖出平线） */
-function curve(fn: (x: number) => number, f: Frame, steps = 48): string {
-  let d = ''
-  let pen = false
-  for (let i = 0; i <= steps; i++) {
-    const x = f.x0 + ((f.x1 - f.x0) * i) / steps
-    const y = fn(x)
-    if (y < f.y0 || y > f.y1) {
-      pen = false
-      continue
-    }
-    d += `${pen ? 'L' : 'M'}${n1(fx(x, f))} ${n1(fy(y, f))}`
-    pen = true
-  }
-  return d
-}
-
-/** 带箭头的线段 */
-function arrow(x1: number, y1: number, x2: number, y2: number, head = 4): string {
-  const a = Math.atan2(y2 - y1, x2 - x1)
-  return (
-    `M${n1(x1)} ${n1(y1)}L${n1(x2)} ${n1(y2)}` +
-    `M${n1(x2 - head * Math.cos(a - 0.45))} ${n1(y2 - head * Math.sin(a - 0.45))}` +
-    `L${n1(x2)} ${n1(y2)}` +
-    `L${n1(x2 - head * Math.cos(a + 0.45))} ${n1(y2 - head * Math.sin(a + 0.45))}`
-  )
-}
-
-function set(el: Element | null, attrs: Record<string, number | string>): void {
-  if (!el) return
-  for (const key in attrs) el.setAttribute(key, String(attrs[key]))
-}
-
-const axis = (f: Frame) => (
-  <>
-    <line className="sp-rule" x1={PX.l} y1={fy(0, f)} x2={PX.r} y2={fy(0, f)} />
-    <line className="sp-rule" x1={fx(0, f)} y1={PX.t} x2={fx(0, f)} y2={PX.b} />
-  </>
-)
-
-interface Specimen {
-  render: () => ReactNode
-  animate?: (svg: SVGSVGElement, t: number) => void
-  /** loop：往复播放；once：播放一遍后停在终态 */
-  mode?: 'loop' | 'once'
-  /** 静止时所处的状态；默认 loop 为 0、once 为 1（完整图形），悬停时从 0 重播 */
-  rest?: number
-  duration?: number
-}
+import {
+  PX,
+  TAU,
+  arrow,
+  axis,
+  clamp01,
+  curve,
+  fx,
+  fy,
+  lerp,
+  n1,
+  set,
+  type Frame,
+  type Specimen,
+} from './specimenKit'
 
 /* ---------- ε-δ 极限：误差带越收越紧 ---------- */
 const LIMIT: Frame = { x0: -2.4, x1: 2.4, y0: -0.45, y1: 1.75 }
@@ -920,7 +874,58 @@ const calculus: Specimen = {
   },
 }
 
+/* ---------- 预备知识：正弦波、指数曲线与一列有界振荡的数列 ---------- */
+const FOUND: Frame = { x0: -3.2, x1: 3.2, y0: -2.4, y1: 2.8 }
+/** 数列 a_n = (-1)^n / n：有界但振荡不收敛，正好是"预备知识"里数列那一节的反例 */
+const FOUND_SEQ = [0, 1, 2, 3, 4, 5].map((i) => ({
+  x: -2.4 + i * 0.8,
+  y: (i % 2 === 0 ? -1 : 1) / (i + 1),
+}))
+
+const foundation: Specimen = {
+  render: () => (
+    <>
+      {axis(FOUND)}
+      <path data-sin className="sp-ink" d={curve((x) => Math.sin(x), FOUND)} />
+      <path data-exp className="sp-accent" d={curve((x) => Math.exp(x * 0.5), FOUND)} />
+      {FOUND_SEQ.map((p, i) => (
+        <circle
+          key={i}
+          data-seq={i}
+          className="sp-accent-fill"
+          cx={fx(p.x, FOUND)}
+          cy={fy(p.y, FOUND)}
+          r={2}
+        />
+      ))}
+    </>
+  ),
+  animate: (svg, t) => {
+    // 正弦波整体平移一个周期；指数曲线的底数在 0.45–0.75 之间呼吸
+    const phase = t * TAU
+    const base = 0.6 - 0.15 * Math.cos(t * TAU)
+    svg.querySelector('[data-sin]')?.setAttribute(
+      'd',
+      curve((x) => Math.sin(x + phase), FOUND)
+    )
+    svg.querySelector('[data-exp]')?.setAttribute(
+      'd',
+      curve((x) => Math.exp(x * base), FOUND)
+    )
+    // 数列散点依次"点亮"，像在逐项往下数
+    FOUND_SEQ.forEach((_, i) => {
+      const pulse = Math.max(0, 1 - Math.abs(t * 6 - i - 0.5))
+      set(svg.querySelector('[data-seq="' + i + '"]'), { r: 2 + 1.8 * pulse })
+    })
+  },
+}
+
 const SPECIMENS: Record<string, Specimen> = {
+  ...SPECIMENS_FOUNDATION,
+  ...SPECIMENS_LINEAR_ALGEBRA,
+  ...SPECIMENS_PROBABILITY,
+  ...SPECIMENS_CALCULUS_EXTRA,
+  foundation,
   calculus,
   limit,
   derivative,

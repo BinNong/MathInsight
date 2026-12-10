@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
 import Plot from '../components/Plot'
-import type { Data } from 'plotly.js'
+import type { Data, PlotRelayoutEvent } from 'plotly.js'
 import {
   probabilityApi,
   CLTSimulateRequest,
@@ -194,9 +195,9 @@ export default function CentralLimitTheorem() {
     n: 30,
     m: 2000,
   })
-  const sharedDist: DistributionType = (Object.keys(DEFAULT_PRESETS) as DistributionType[]).includes(
-    shared.dist as DistributionType
-  )
+  const sharedDist: DistributionType = (
+    Object.keys(DEFAULT_PRESETS) as DistributionType[]
+  ).includes(shared.dist as DistributionType)
     ? (shared.dist as DistributionType)
     : 'bernoulli'
   const [distribution, setDistribution] = useState<DistributionType>(sharedDist)
@@ -324,7 +325,7 @@ export default function CentralLimitTheorem() {
         } else {
           setError(response.error || '模拟失败')
         }
-      } catch (err: any) {
+      } catch {
         if (requestId === requestIdRef.current) setError('无法连接到服务器')
       } finally {
         if (requestId === requestIdRef.current) setLoading(false)
@@ -1148,11 +1149,14 @@ export default function CentralLimitTheorem() {
                   {renderReadout()}
                   <div className="visualization-plot-wrapper">
                     <Plot
-                      data={plotData as any}
-                      layout={layout as any}
+                      data={plotData as unknown as PlotParams['data']}
+                      layout={layout as unknown as PlotParams['layout']}
                       config={{ responsive: true, scrollZoom: true }}
-                      onRelayout={(event: any) => {
-                        const next = readViewRange(event, viewRange)
+                      onRelayout={(event: PlotRelayoutEvent) => {
+                        const next = readViewRange(
+                          event as unknown as Record<string, unknown>,
+                          viewRange
+                        )
                         if (next === 'reset') setViewRange(null)
                         else if (next) setViewRange(next)
                       }}
@@ -1175,7 +1179,11 @@ export default function CentralLimitTheorem() {
               {population ? (
                 <div style={{ position: 'relative', height: '240px' }}>
                   <Plot
-                    data={[buildPopulationTrace(), buildPopulationCurve()].filter(Boolean) as any}
+                    data={
+                      [buildPopulationTrace(), buildPopulationCurve()].filter(
+                        Boolean
+                      ) as unknown as PlotParams['data']
+                    }
                     layout={
                       {
                         autosize: true,
@@ -1183,7 +1191,7 @@ export default function CentralLimitTheorem() {
                         yaxis: { title: '概率（密度）' },
                         showlegend: false,
                         margin: { t: 20, r: 20, b: 40, l: 50 },
-                      } as any
+                      } as unknown as PlotParams['layout']
                     }
                     config={{ responsive: true, displayModeBar: false }}
                     style={{ width: '100%', height: '100%' }}

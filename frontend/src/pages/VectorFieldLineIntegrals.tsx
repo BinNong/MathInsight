@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+// plotly 的 Axis.title 类型只声明了对象形式（Partial<DataTitle>），页面里用的却是 plotly
+// 同样支持的字符串简写；下面的断言只影响类型，运行时取值不变。
+import type { Annotations, Data, DataTitle, Layout } from 'plotly.js'
 import Plot from '../components/Plot'
 import {
   vectorFieldApi,
   VectorFieldData,
   GreensTheoremData,
+  LineIntegralData,
   StreamlineData,
   PotentialData,
   PotentialContourData,
@@ -18,16 +22,7 @@ import TabBar from '../components/TabBar'
 import LoadingState from '../components/LoadingState'
 import ErrorState from '../components/ErrorState'
 import { axisWithView, readViewRange, type ViewRange } from '../utils/viewRange'
-import {
-  AZURITE,
-  CINNABAR,
-  GAMBOGE,
-  INDIGO,
-  INK,
-  INK_2,
-  MALACHITE,
-  PURPLE,
-} from '../lib/plotTheme'
+import { AZURITE, CINNABAR, GAMBOGE, INDIGO, INK, INK_2, MALACHITE, PURPLE } from '../lib/plotTheme'
 import { fmt, labelStyle } from '../lib/plotAnnotations'
 import { useShareState } from '../lib/shareState'
 
@@ -63,16 +58,30 @@ const COLOR_PARTICLE = INK // 移动质点
 
 type Mode = 'field' | 'line' | 'greens' | 'flux' | 'conservative'
 type PathId =
-  | 'circle'
-  | 'ellipse'
-  | 'line_segment'
-  | 'parabola'
-  | 'polyline'
-  | 'detour'
-  | 'square'
-  | 'custom'
+  'circle' | 'ellipse' | 'line_segment' | 'parabola' | 'polyline' | 'detour' | 'square' | 'custom'
 type IntegralKind = 'first' | 'second'
 type RegionType = 'circle' | 'rectangle'
+
+/** 后端各接口的响应：成功数据之外还带 success / error 字段 */
+interface VectorFieldResponse extends VectorFieldData {
+  success: boolean
+  error?: string
+}
+
+interface StreamlineResponse extends StreamlineData {
+  success: boolean
+  error?: string
+}
+
+interface LineIntegralResponse extends LineIntegralData {
+  success: boolean
+  error?: string
+}
+
+interface GreensResponse extends GreensTheoremData {
+  success: boolean
+  error?: string
+}
 
 interface SegmentSpec {
   x: string
@@ -446,9 +455,7 @@ function buildBoundarySpec(state: PageState): PathSpec {
       name: '圆形边界',
       description: 'x = r cos t, y = r sin t',
       isClosed: true,
-      segments: [
-        { x: `(${num(r)})*cos(t)`, y: `(${num(r)})*sin(t)`, tRange: [0, 2 * Math.PI] },
-      ],
+      segments: [{ x: `(${num(r)})*cos(t)`, y: `(${num(r)})*sin(t)`, tRange: [0, 2 * Math.PI] }],
     }
   }
   const { regionXMin: xmin, regionXMax: xmax, regionYMin: ymin, regionYMax: ymax } = state
@@ -520,7 +527,7 @@ async function fetchMergedPath(
 
   for (let i = 0; i < spec.segments.length; i++) {
     const seg = spec.segments[i]
-    let res: any
+    let res: LineIntegralResponse | undefined
     try {
       res = await vectorFieldApi.lineIntegral({
         P: safeP,
@@ -606,7 +613,7 @@ function accumulate(path: MergedPath | null): PathSamples | null {
     arc[i] = arc[i - 1] + ds
     second[i] =
       second[i - 1] +
-      0.5 * ((path.u[i - 1] * dx + path.v[i - 1] * dy) + (path.u[i] * dx + path.v[i] * dy))
+      0.5 * (path.u[i - 1] * dx + path.v[i - 1] * dy + (path.u[i] * dx + path.v[i] * dy))
     const m0 = Math.hypot(path.u[i - 1], path.v[i - 1])
     const m1 = Math.hypot(path.u[i], path.v[i])
     first[i] = first[i - 1] + 0.5 * (m0 + m1) * ds
@@ -656,10 +663,7 @@ function maxAbsGrid(values: number[][] | undefined): number | null {
  * 这样区域边界上的格子不会被整格计入或整格丢掉。
  * 区域超出网格范围时返回 null，表示「不可得」而不是给一个错数。
  */
-function localCurlAreaIntegral(
-  field: VectorFieldData | null,
-  state: PageState
-): number | null {
+function localCurlAreaIntegral(field: VectorFieldData | null, state: PageState): number | null {
   if (!field || !field.curl || !Array.isArray(field.curl.values)) return null
   const values = field.curl.values
   const rows = values.length
@@ -814,7 +818,7 @@ function pathDifferenceOk(a: number, b: number): boolean {
   return Math.abs(a - b) <= PATH_INDEPENDENCE_TOL * scale
 }
 
-function buildFieldTraces(field: VectorFieldData | null): any[] {
+function buildFieldTraces(field: VectorFieldData | null): Data[] {
   if (!field || !field.vector_field) return []
   const { x, y, u, v, u_norm, v_norm } = field.vector_field
   const uData = Array.isArray(u_norm) ? u_norm : Array.isArray(u) ? u : []
@@ -838,7 +842,12 @@ function buildFieldTraces(field: VectorFieldData | null): any[] {
       ) {
         continue
       }
-      if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pu) || !Number.isFinite(pv)) {
+      if (
+        !Number.isFinite(px) ||
+        !Number.isFinite(py) ||
+        !Number.isFinite(pu) ||
+        !Number.isFinite(pv)
+      ) {
         continue
       }
       if (Math.abs(pu) <= MIN_VECTOR_THRESHOLD && Math.abs(pv) <= MIN_VECTOR_THRESHOLD) continue
@@ -868,7 +877,7 @@ function buildFieldTraces(field: VectorFieldData | null): any[] {
   ]
 }
 
-function buildStreamlineTraces(streamlines: StreamlineData | null): any[] {
+function buildStreamlineTraces(streamlines: StreamlineData | null): Data[] {
   if (!streamlines || !Array.isArray(streamlines.streamlines)) return []
   return streamlines.streamlines.map((streamline) => {
     const cleanX = (streamline.x ?? []).filter((v) => typeof v === 'number' && !isNaN(v))
@@ -887,7 +896,7 @@ function buildStreamlineTraces(streamlines: StreamlineData | null): any[] {
   })
 }
 
-function buildPathTrace(samples: PathSamples | null, color: string, width: number): any[] {
+function buildPathTrace(samples: PathSamples | null, color: string, width: number): Data[] {
   if (!samples) return []
   return [
     {
@@ -1033,14 +1042,15 @@ export default function VectorFieldLineIntegrals() {
       tasks.push(
         (async () => {
           try {
-            const res: any = await vectorFieldApi.vectorField({
+            const res: VectorFieldResponse = await vectorFieldApi.vectorField({
               P,
               Q,
               x_range: state.xRange,
               y_range: state.yRange,
               resolution: state.resolution,
             })
-            if (!res || res.success === false) throw new Error((res && res.error) || '向量场计算失败')
+            if (!res || res.success === false)
+              throw new Error((res && res.error) || '向量场计算失败')
             if (isLatest()) setFieldData(res)
           } catch (e) {
             if (isLatest()) {
@@ -1064,14 +1074,15 @@ export default function VectorFieldLineIntegrals() {
               return
             }
             try {
-              const res: any = await vectorFieldApi.streamline({
+              const res: StreamlineResponse = await vectorFieldApi.streamline({
                 P,
                 Q,
                 start_points: startPoints,
                 t_span: [-state.streamlineTimeSpan, state.streamlineTimeSpan],
                 direction: 'both',
               })
-              if (!res || res.success === false) throw new Error((res && res.error) || '流线计算失败')
+              if (!res || res.success === false)
+                throw new Error((res && res.error) || '流线计算失败')
               if (isLatest()) setStreamlines(res)
             } catch (e) {
               if (isLatest()) setFieldError(errMsg(e))
@@ -1122,7 +1133,7 @@ export default function VectorFieldLineIntegrals() {
                     y_max: state.regionYMax,
                   }
             try {
-              const res: any = await vectorFieldApi.greensTheorem({
+              const res: GreensResponse = await vectorFieldApi.greensTheorem({
                 P,
                 Q,
                 region_type: state.regionType,
@@ -1148,7 +1159,7 @@ export default function VectorFieldLineIntegrals() {
         tasks.push(
           (async () => {
             try {
-              const res: any = await vectorFieldApi.checkConservative({ P, Q })
+              const res = await vectorFieldApi.checkConservative({ P, Q })
               if (isLatest()) setConservativeData(res)
             } catch {
               /* 保守场判定失败时由页面自己的数值判定兜底 */
@@ -1158,7 +1169,7 @@ export default function VectorFieldLineIntegrals() {
         tasks.push(
           (async () => {
             try {
-              const res: any = await vectorFieldApi.findPotential({ P, Q })
+              const res = await vectorFieldApi.findPotential({ P, Q })
               if (isLatest()) setPotentialData(res)
             } catch {
               /* 势函数算不出来时读数条显示「不可得」 */
@@ -1169,7 +1180,7 @@ export default function VectorFieldLineIntegrals() {
           tasks.push(
             (async () => {
               try {
-                const res: any = await vectorFieldApi.potentialContour({
+                const res = await vectorFieldApi.potentialContour({
                   P,
                   Q,
                   x_range: state.xRange,
@@ -1390,7 +1401,10 @@ export default function VectorFieldLineIntegrals() {
     ? boundarySamples.second[boundarySamples.second.length - 1]
     : null
   const greensRightBackend = greensData?.greens_theorem?.right_side?.value ?? null
-  const localAreaIntegral = useMemo(() => localCurlAreaIntegral(fieldData, state), [fieldData, state])
+  const localAreaIntegral = useMemo(
+    () => localCurlAreaIntegral(fieldData, state),
+    [fieldData, state]
+  )
   const greensRight =
     greensRightBackend !== null && Number.isFinite(greensRightBackend)
       ? greensRightBackend
@@ -1414,8 +1428,7 @@ export default function VectorFieldLineIntegrals() {
 
   const integralA = compareA?.ok ? compareA.integralValue : null
   const integralB = compareB?.ok ? compareB.integralValue : null
-  const pathDiff =
-    integralA !== null && integralB !== null ? Math.abs(integralA - integralB) : null
+  const pathDiff = integralA !== null && integralB !== null ? Math.abs(integralA - integralB) : null
   const pathIndependent =
     integralA !== null && integralB !== null ? pathDifferenceOk(integralA, integralB) : null
   const pathSingular = pathIndependent === false && maxCurl !== null && maxCurl <= SINGULARITY_TOL
@@ -1448,7 +1461,7 @@ export default function VectorFieldLineIntegrals() {
   const fieldTraces = useMemo(() => buildFieldTraces(fieldData), [fieldData])
   const streamlineTraces = useMemo(() => buildStreamlineTraces(streamlines), [streamlines])
 
-  const alongPathTraces = useMemo(() => {
+  const alongPathTraces = useMemo((): Data[] => {
     const s = mainSamples
     if (!s) return []
     const skip = Math.max(1, Math.floor(s.xs.length / PATH_ARROW_SKIP))
@@ -1475,7 +1488,7 @@ export default function VectorFieldLineIntegrals() {
     ]
   }, [mainSamples])
 
-  const normalTraces = useMemo(() => {
+  const normalTraces = useMemo((): Data[] => {
     const s = mainSamples
     if (!s) return []
     let maxProj = 0
@@ -1507,7 +1520,7 @@ export default function VectorFieldLineIntegrals() {
     ]
   }, [mainSamples])
 
-  const contourTraces = useMemo(() => {
+  const contourTraces = useMemo((): Data[] => {
     const grid = potentialGrid
     if (!grid) return []
     const cleanZ = grid.z.map((row) =>
@@ -1527,7 +1540,7 @@ export default function VectorFieldLineIntegrals() {
   }, [potentialGrid])
 
   const markerTraces = useMemo(() => {
-    const traces: any[] = []
+    const traces: Data[] = []
     const s = animatedSamples
     if (s) {
       const last = s.xs.length - 1
@@ -1587,7 +1600,7 @@ export default function VectorFieldLineIntegrals() {
     )
   }, [animatedSamples, particle])
 
-  const plotData = useMemo((): any[] => {
+  const plotData = useMemo((): Data[] => {
     switch (state.mode) {
       case 'field': {
         const traces = [...fieldTraces]
@@ -1657,8 +1670,8 @@ export default function VectorFieldLineIntegrals() {
 
   // ============ 图上标注 ============
 
-  const annotations = useMemo((): any[] => {
-    const list: any[] = []
+  const annotations = useMemo((): Array<Partial<Annotations>> => {
+    const list: Array<Partial<Annotations>> = []
     if (state.mode === 'field') {
       if (fieldData) {
         list.push({
@@ -1803,14 +1816,14 @@ export default function VectorFieldLineIntegrals() {
   ])
 
   const layout = useMemo(
-    (): any => ({
+    (): Partial<Layout> => ({
       uirevision: `vector-field-${state.mode}`,
       xaxis: axisWithView(
-        { title: 'x', zeroline: true, showspikes: false },
+        { title: 'x' as unknown as Partial<DataTitle>, zeroline: true, showspikes: false },
         (viewRange ?? defaultView).x
       ),
       yaxis: axisWithView(
-        { title: 'y', zeroline: true, showspikes: false },
+        { title: 'y' as unknown as Partial<DataTitle>, zeroline: true, showspikes: false },
         (viewRange ?? defaultView).y
       ),
       showlegend: false,
@@ -1822,7 +1835,7 @@ export default function VectorFieldLineIntegrals() {
     [state.mode, viewRange, defaultView, annotations]
   )
 
-  const compareData = useMemo((): any[] => {
+  const compareData = useMemo((): Data[] => {
     if (integralA === null || integralB === null) return []
     return [
       {
@@ -1838,12 +1851,12 @@ export default function VectorFieldLineIntegrals() {
   }, [integralA, integralB])
 
   const compareLayout = useMemo(
-    (): any => ({
+    (): Partial<Layout> => ({
       uirevision: 'vector-field-compare',
       showlegend: false,
       margin: { t: 28, r: 24, b: 44, l: 68 },
-      xaxis: { title: '路径' },
-      yaxis: { title: '∫C P dx + Q dy' },
+      xaxis: { title: '路径' as unknown as Partial<DataTitle> },
+      yaxis: { title: '∫C P dx + Q dy' as unknown as Partial<DataTitle> },
       annotations:
         pathDiff !== null
           ? [
@@ -1901,7 +1914,7 @@ export default function VectorFieldLineIntegrals() {
           |F| 最大 = <b>{fmt(maxMagnitude)}</b>
         </span>
         <span className="viz-readout-cell">
-          流线条数 = <b>{state.showStreamlines ? streamlines?.streamlines?.length ?? 0 : 0}</b>
+          流线条数 = <b>{state.showStreamlines ? (streamlines?.streamlines?.length ?? 0) : 0}</b>
         </span>
       </div>
     )
@@ -1961,9 +1974,7 @@ export default function VectorFieldLineIntegrals() {
         <span className="viz-readout-cell">
           两类之差 ={' '}
           <b>
-            {fmt(
-              totalSecond !== null && totalFirst !== null ? totalSecond - totalFirst : null
-            )}
+            {fmt(totalSecond !== null && totalFirst !== null ? totalSecond - totalFirst : null)}
           </b>
         </span>
       </div>
@@ -2017,9 +2028,7 @@ export default function VectorFieldLineIntegrals() {
       <div className="viz-readout" aria-label="格林公式实时读数">
         <div className="viz-readout-head">
           <span className="viz-readout-title">格林公式 · 两边对照</span>
-          <span className="viz-readout-formula">
-            ∮C P dx + Q dy = ∬D (∂Q/∂x − ∂P/∂y) dA
-          </span>
+          <span className="viz-readout-formula">∮C P dx + Q dy = ∬D (∂Q/∂x − ∂P/∂y) dA</span>
         </div>
         <span className="viz-readout-side" style={{ color: COLOR_REGION }}>
           左边 · 边界线积分
@@ -2205,7 +2214,7 @@ export default function VectorFieldLineIntegrals() {
   }, [])
 
   const handleRelayout = useCallback(
-    (event: any) => {
+    (event: Record<string, unknown>) => {
       const next = readViewRange(event, viewRange)
       if (next === 'reset') setViewRange(null)
       else if (next) setViewRange(next)
@@ -2330,31 +2339,31 @@ export default function VectorFieldLineIntegrals() {
               </div>
             </VisualizationCard>
             {state.showPathIndependence && (
-            <div style={{ height: 340 }}>
-              <VisualizationCard
-                title="两条路径的积分对比"
-                subtitle="同一起点、同一直点，两条路径各算一次"
-              >
-                <div className="viz-stage">
-                  {renderPathIndependenceReadout()}
-                  <div className="visualization-plot-wrapper">
-                    {compareData.length > 0 ? (
-                      <Plot
-                        data={compareData}
-                        layout={compareLayout}
-                        config={{ responsive: true, scrollZoom: true }}
-                        style={{ width: '100%', height: '100%' }}
-                      />
-                    ) : (
-                      <div className="empty-state" role="status">
-                        <div className="empty-state-icon">📊</div>
-                        <p>两条路径的积分还没算出来，先把向量场表达式调成合法的。</p>
-                      </div>
-                    )}
+              <div style={{ height: 340 }}>
+                <VisualizationCard
+                  title="两条路径的积分对比"
+                  subtitle="同一起点、同一直点，两条路径各算一次"
+                >
+                  <div className="viz-stage">
+                    {renderPathIndependenceReadout()}
+                    <div className="visualization-plot-wrapper">
+                      {compareData.length > 0 ? (
+                        <Plot
+                          data={compareData}
+                          layout={compareLayout}
+                          config={{ responsive: true, scrollZoom: true }}
+                          style={{ width: '100%', height: '100%' }}
+                        />
+                      ) : (
+                        <div className="empty-state" role="status">
+                          <div className="empty-state-icon">📊</div>
+                          <p>两条路径的积分还没算出来，先把向量场表达式调成合法的。</p>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </VisualizationCard>
-            </div>
+                </VisualizationCard>
+              </div>
             )}
           </>
         )
@@ -2366,7 +2375,7 @@ export default function VectorFieldLineIntegrals() {
 
     if (state.mode === 'field') {
       panels.push(
-        <CollapsibleSection title="向量场性质" defaultExpanded={true}>
+        <CollapsibleSection key="field-properties" title="向量场性质" defaultExpanded={true}>
           <div className="info-grid">
             <div className="info-item">
               <span>旋度 curl(F)</span>
@@ -2390,8 +2399,8 @@ export default function VectorFieldLineIntegrals() {
             </div>
           </div>
           <p className="viz-note">
-            网格上的 max|curl| 是按后端返回的 curl 网格逐点取绝对值算出来的；
-            max|curl| 接近 0 只说明旋度在这个采样网格上几乎处处为 0，
+            网格上的 max|curl| 是按后端返回的 curl 网格逐点取绝对值算出来的； max|curl| 接近 0
+            只说明旋度在这个采样网格上几乎处处为 0，
             并不保证区域里没有奇点（见「格林公式」模式里的反例）。
           </p>
         </CollapsibleSection>
@@ -2402,7 +2411,11 @@ export default function VectorFieldLineIntegrals() {
       const totalSecond = mainSamples ? mainSamples.second[mainSamples.second.length - 1] : null
       const totalFirst = mainSamples ? mainSamples.first[mainSamples.first.length - 1] : null
       panels.push(
-        <CollapsibleSection title="两类曲线积分的区别" defaultExpanded={true}>
+        <CollapsibleSection
+          key="line-integral-kinds"
+          title="两类曲线积分的区别"
+          defaultExpanded={true}
+        >
           <div className="info-grid">
             <div className="info-item">
               <span>第二类 ∫C P dx + Q dy</span>
@@ -2437,7 +2450,7 @@ export default function VectorFieldLineIntegrals() {
     if (state.mode === 'flux') {
       const totalFlux = mainSamples ? mainSamples.flux[mainSamples.flux.length - 1] : null
       panels.push(
-        <CollapsibleSection title="通量的含义" defaultExpanded={true}>
+        <CollapsibleSection key="flux-meaning" title="通量的含义" defaultExpanded={true}>
           <div className="info-grid">
             <div className="info-item">
               <span>∫C F·n ds</span>
@@ -2458,7 +2471,7 @@ export default function VectorFieldLineIntegrals() {
 
     if (state.mode === 'greens') {
       panels.push(
-        <CollapsibleSection title="格林公式验证" defaultExpanded={true}>
+        <CollapsibleSection key="greens-verification" title="格林公式验证" defaultExpanded={true}>
           <div className="info-grid">
             <div className="info-item">
               <span>左边（边界线积分）</span>
@@ -2508,7 +2521,11 @@ export default function VectorFieldLineIntegrals() {
 
     if (state.mode === 'conservative') {
       panels.push(
-        <CollapsibleSection title="保守场与势函数" defaultExpanded={true}>
+        <CollapsibleSection
+          key="conservative-potential"
+          title="保守场与势函数"
+          defaultExpanded={true}
+        >
           <div className="info-grid">
             <div className="info-item">
               <span>势函数</span>
@@ -2563,16 +2580,17 @@ export default function VectorFieldLineIntegrals() {
                 : '沿路径的线积分与势函数变化量对不上：这个场不是保守场。'}
           </p>
           <p className="viz-note">
-            势函数值 f(S)、f(E) 由后端 /vector-field/potential-contour 返回的等势线网格做双线性插值得到，
-            插值本身带误差，所以「线积分 = 势函数差」按插值误差界来判（读数条里给出这个误差界）；
-            后端的 is_conservative 只做符号化简，遇到含奇点的场会把旋度判成 0，
-            所以本页的判定以数值结果（两条路径积分之差 + 网格上的旋度）为准。
+            势函数值 f(S)、f(E) 由后端 /vector-field/potential-contour
+            返回的等势线网格做双线性插值得到， 插值本身带误差，所以「线积分 =
+            势函数差」按插值误差界来判（读数条里给出这个误差界）； 后端的 is_conservative
+            只做符号化简，遇到含奇点的场会把旋度判成 0， 所以本页的判定以数值结果（两条路径积分之差
+            + 网格上的旋度）为准。
           </p>
         </CollapsibleSection>
       )
 
       panels.push(
-        <CollapsibleSection title="路径无关性" defaultExpanded={true}>
+        <CollapsibleSection key="path-independence" title="路径无关性" defaultExpanded={true}>
           <div className="info-grid">
             <div className="info-item">
               <span>直线路径 ∫</span>
@@ -2602,15 +2620,20 @@ export default function VectorFieldLineIntegrals() {
           </p>
           <p className="viz-note">
             后端的 /vector-field/path-independence 在非保守场上会直接报错，
-            保守场上又会因为容差过严把 is_independent 判成 false，
-            所以本页用两次 /vector-field/line-integral 分别算两条路径，再按 10⁻³ 的相对容差自己判定。
+            保守场上又会因为容差过严把 is_independent 判成 false， 所以本页用两次
+            /vector-field/line-integral 分别算两条路径，再按 10⁻³ 的相对容差自己判定。
           </p>
         </CollapsibleSection>
       )
     }
 
     panels.push(
-      <CollapsibleSection title="图上是什么" defaultExpanded={false} variant="success">
+      <CollapsibleSection
+        key="plot-legend"
+        title="图上是什么"
+        defaultExpanded={false}
+        variant="success"
+      >
         <p>
           <span style={{ color: COLOR_FIELD }}>—</span> 向量场 F(x, y)：每个点一支箭头
           <br />
@@ -2634,7 +2657,7 @@ export default function VectorFieldLineIntegrals() {
     )
 
     panels.push(
-      <CollapsibleSection title="数学公式" defaultExpanded={false}>
+      <CollapsibleSection key="math-formulas" title="数学公式" defaultExpanded={false}>
         <div style={{ fontSize: '0.875rem', lineHeight: 1.9 }}>
           <p>
             <strong>第二类曲线积分：</strong>∫C P dx + Q dy = ∫a^b [P(x(t), y(t)) x′(t) + Q(x(t),
@@ -2931,9 +2954,7 @@ export default function VectorFieldLineIntegrals() {
                   <label>区域类型</label>
                   <select
                     value={state.regionType}
-                    onChange={(e) =>
-                      handleStateChange('regionType', e.target.value as RegionType)
-                    }
+                    onChange={(e) => handleStateChange('regionType', e.target.value as RegionType)}
                   >
                     <option value="circle">圆形</option>
                     <option value="rectangle">矩形</option>

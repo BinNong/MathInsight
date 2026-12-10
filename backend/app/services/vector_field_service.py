@@ -6,6 +6,7 @@ from typing import Dict, List, Any, Tuple, Optional
 import sympy as sp
 import numpy as np
 from scipy.integrate import quad, solve_ivp, dblquad
+from scipy.optimize import minimize
 from app.utils.math_utils import _safe_parse
 
 # NumPy 2.0 起 np.trapz 更名为 np.trapezoid，此处做双版本兼容
@@ -22,6 +23,174 @@ def _as_grid(value, shape):
     if arr.shape != tuple(shape):
         arr = np.broadcast_to(arr, tuple(shape)).copy()
     return arr
+
+
+# ============ 奇点（向量场无定义的点）检测 ============
+
+# 保守性判定时搜索奇点的范围：以原点为中心的正方形包围盒半宽。
+# 教材中最常见的奇点是原点，取 20 已覆盖绝大多数教学场景。
+SINGULARITY_SEARCH_RADIUS = 20.0
+# 奇点粗定位用的网格分辨率（网格扫描 + 局部精化）
+SINGULARITY_GRID_SIZE = 21
+
+
+class SingularPointError(Exception):
+    """积分区域或积分路径经过向量场的奇点，积分不存在。"""
+
+
+def _expression_denominators(expr: sp.Basic) -> List[sp.Basic]:
+    """
+    取表达式通分后的分母。
+
+    分母为零的位置就是该表达式无定义的位置，也就是向量场的奇点。
+    """
+    try:
+        _, denominator = sp.fraction(sp.cancel(sp.together(expr)))
+    except Exception:
+        return []
+    if denominator is None or denominator == 0 or denominator.is_number:
+        return []
+    return [denominator]
+
+
+def _denominator_zeros(denominator, x, y, bounds, inside_test=None, max_zeros=2):
+    """
+    数值求分母在包围盒内的零点。
+
+    做法：先在包围盒上做网格扫描，找出 |分母|^2 最小的若干格点，再从这些格点
+    出发用 Nelder-Mead 局部精化。|分母|^2 的全局最小值为 0 当且仅当分母在盒内
+    有零点，因此判据是「精化后的最小值是否接近 0」。
+
+    Args:
+        denominator: 分母表达式
+        bounds: 包围盒 (x_min, x_max, y_min, y_max)
+        inside_test: 可选回调，判断候选点是否落在关注区域内
+
+    Returns:
+        零点坐标列表 [(x, y), ...]
+    """
+    try:
+        func = sp.lambdify((x, y), sp.Abs(denominator) ** 2, 'numpy')
+    except Exception:
+        return []
+
+    def score(px, py):
+        """|分母|^2 的值；无法求值时返回 inf。"""
+        try:
+            value = float(func(px, py))
+        except Exception:
+            return float('inf')
+        return value if np.isfinite(value) else float('inf')
+
+    x_min, x_max, y_min, y_max = bounds
+
+    def objective(point):
+        """Nelder-Mead 目标函数。
+
+        候选点跑出包围盒（或跑出关注的区域）时给一个足够大的惩罚值，保证
+        局部精化不会收敛到区域外的零点上；数值不可求值时同样惩罚。
+        """
+        px, py = float(point[0]), float(point[1])
+        if not (x_min - 1e-9 <= px <= x_max + 1e-9 and y_min - 1e-9 <= py <= y_max + 1e-9):
+            return 1e30
+        if inside_test is not None and not inside_test(px, py):
+            return 1e30
+        value = score(px, py)
+        return value if np.isfinite(value) else 1e30
+
+    size = SINGULARITY_GRID_SIZE
+    gx = np.linspace(x_min, x_max, size)
+    gy = np.linspace(y_min, y_max, size)
+
+    candidates = []
+    for i in range(size):
+        for j in range(size):
+            px, py = float(gx[i]), float(gy[j])
+            if inside_test is not None and not inside_test(px, py):
+                continue
+            value = score(px, py)
+            if np.isfinite(value):
+                candidates.append((value, px, py))
+    if not candidates:
+        return []
+
+    # 用中位数作为量级基准，避免个别极大值把判据放得过宽。
+    # 判据落在 |分母| 上：分母的最小值若比它的典型量级小 10 个数量级，
+    # 才认为是零点，这样「分母几乎为零但不为零」的场不会被误判成奇点。
+    scale = float(np.median([value for value, _, _ in candidates]))
+    if scale <= 0:
+        return []
+    tolerance = max(np.sqrt(scale) * 1e-10, 1e-18) ** 2
+
+    candidates.sort()
+    zeros = []
+    for _, px, py in candidates[:max_zeros]:
+        try:
+            result = minimize(objective, [px, py], method='Nelder-Mead',
+                              options={'xatol': 1e-12, 'fatol': 1e-20, 'maxiter': 1000})
+        except Exception:
+            continue
+        value = float(result.fun)
+        if not np.isfinite(value) or value > tolerance:
+            continue
+        zeros.append((float(result.x[0]), float(result.x[1])))
+    return zeros
+
+
+def _find_singular_points(P, Q, x, y, bounds, inside_test=None) -> List[Tuple[float, float]]:
+    """
+    寻找向量场分量无定义的位置（奇点）。
+
+    Args:
+        P, Q: 向量场两个分量的 sympy 表达式
+        bounds: 搜索范围 (x_min, x_max, y_min, y_max)
+        inside_test: 可选回调，判断候选点是否落在关注区域内
+
+    Returns:
+        奇点坐标列表 [(x, y), ...]
+    """
+    points: List[Tuple[float, float]] = []
+    for expr in (P, Q):
+        for denominator in _expression_denominators(expr):
+            for px, py in _denominator_zeros(denominator, x, y, bounds, inside_test):
+                if not any(abs(px - qx) < 1e-6 and abs(py - qy) < 1e-6 for qx, qy in points):
+                    points.append((px, py))
+    return points
+
+
+def _region_bounds(region_type: str, region_params: Dict[str, float]):
+    """返回区域的外接矩形包围盒 (x_min, x_max, y_min, y_max)。"""
+    if region_type == 'circle':
+        radius = abs(float(region_params.get('radius', 1) or 1))
+        return (-radius, radius, -radius, radius)
+    if region_type == 'rectangle':
+        return (
+            float(region_params.get('x_min', -1)),
+            float(region_params.get('x_max', 1)),
+            float(region_params.get('y_min', -1)),
+            float(region_params.get('y_max', 1)),
+        )
+    return None
+
+
+def _region_contains(region_type: str, region_params: Dict[str, float], px: float, py: float,
+                     tol: float = 1e-9) -> bool:
+    """判断点 (px, py) 是否落在区域内（含边界）。"""
+    if region_type == 'circle':
+        radius = abs(float(region_params.get('radius', 1) or 1))
+        return px * px + py * py <= (radius + tol) ** 2
+    if region_type == 'rectangle':
+        x_min = float(region_params.get('x_min', -1))
+        x_max = float(region_params.get('x_max', 1))
+        y_min = float(region_params.get('y_min', -1))
+        y_max = float(region_params.get('y_max', 1))
+        return (x_min - tol <= px <= x_max + tol) and (y_min - tol <= py <= y_max + tol)
+    return False
+
+
+def _format_points(points: List[Tuple[float, float]], limit: int = 3) -> str:
+    """把奇点坐标格式化成中文提示里可读的一串。"""
+    return '、'.join(f'({round(px, 6):.4g}, {round(py, 6):.4g})' for px, py in points[:limit])
 
 
 class VectorFieldService:
@@ -572,9 +741,41 @@ class VectorFieldService:
             curl_expr = sp.diff(Q, x) - sp.diff(P, y)
             curl_func = sp.lambdify((x, y), curl_expr, 'numpy')
 
+            def safe_scalar(func, label):
+                """把奇点处可能抛除零异常或算出 NaN/Inf 的求值包成受控错误。"""
+                def wrapper(*args):
+                    try:
+                        value = float(func(*args))
+                    except Exception as exc:
+                        raise SingularPointError(label) from exc
+                    if not np.isfinite(value):
+                        raise SingularPointError(label)
+                    return value
+                return wrapper
+
+            safe_curl = safe_scalar(curl_func, '面积分在区域内部遇到奇点')
+
             region_params = region_params or {}
             boundary_data = {'x': [], 'y': []}
             line_integral = 0
+
+            # 格林公式要求向量场在闭区域上连续可微：区域内存在奇点时，
+            # 边界积分与面积分不再相等，只能给出明确的错误提示。
+            bounds = _region_bounds(region_type, region_params)
+            singularities = []
+            if bounds is not None:
+                singularities = _find_singular_points(
+                    P, Q, x, y, bounds,
+                    inside_test=lambda px, py: _region_contains(region_type, region_params, px, py)
+                )
+            if singularities:
+                return {
+                    'success': False,
+                    'error': (f'向量场在区域 {region_type} 内存在奇点 {_format_points(singularities)}，'
+                              f'奇点附近向量场无定义，格林公式要求向量场在闭区域上连续可微，'
+                              f'因此无法在该区域上验证格林公式'),
+                    'singularities': [{'x': px, 'y': py} for px, py in singularities]
+                }
 
             if region_type == 'circle':
                 # 圆形区域
@@ -588,7 +789,8 @@ class VectorFieldService:
                 integrand = P.subs({x: x_expr, y: y_expr}) * dx_dt + \
                            Q.subs({x: x_expr, y: y_expr}) * dy_dt
 
-                integrand_func = sp.lambdify(t, integrand, 'numpy')
+                integrand_func = safe_scalar(sp.lambdify(t, integrand, 'numpy'),
+                                                 '边界积分在边界上遇到奇点')
                 line_integral, _ = quad(integrand_func, 0, 2 * np.pi)
 
                 # 生成边界点
@@ -600,7 +802,7 @@ class VectorFieldService:
 
                 # 面积分
                 area_integral, _ = dblquad(
-                    lambda y_val, x_val: curl_func(x_val, y_val),
+                    lambda y_val, x_val: safe_curl(x_val, y_val),
                     -r, r,
                     lambda x_val: -np.sqrt(max(0, r**2 - x_val**2)),
                     lambda x_val: np.sqrt(max(0, r**2 - x_val**2))
@@ -632,7 +834,8 @@ class VectorFieldService:
                     integrand = P.subs({x: x_expr, y: y_expr}) * dx_dt + \
                                Q.subs({x: x_expr, y: y_expr}) * dy_dt
 
-                    integrand_func = sp.lambdify(t, integrand, 'numpy')
+                    integrand_func = safe_scalar(sp.lambdify(t, integrand, 'numpy'),
+                                                     '边界积分在边界上遇到奇点')
                     seg_integral, _ = quad(integrand_func, t_range[0], t_range[1])
                     line_integral += seg_integral
 
@@ -642,7 +845,7 @@ class VectorFieldService:
 
                 # 面积分
                 area_integral, _ = dblquad(
-                    lambda y_val, x_val: curl_func(x_val, y_val),
+                    lambda y_val, x_val: safe_curl(x_val, y_val),
                     x_min, x_max,
                     lambda x_val: y_min,
                     lambda x_val: y_max
@@ -650,7 +853,13 @@ class VectorFieldService:
             else:
                 return {
                     'success': False,
-                    'error': f'Unsupported region type: {region_type}'
+                    'error': f'不支持的区域类型：{region_type}（可选 circle 或 rectangle）'
+                }
+
+            if not (np.isfinite(line_integral) and np.isfinite(area_integral)):
+                return {
+                    'success': False,
+                    'error': '格林公式验证失败：积分结果不是有限值，请检查向量场表达式是否在区域内有奇点'
                 }
 
             # 计算差异
@@ -680,10 +889,15 @@ class VectorFieldService:
                 }
             }
 
-        except Exception as e:
+        except SingularPointError as e:
             return {
                 'success': False,
-                'error': str(e)
+                'error': f'格林公式验证失败：{e}，向量场在该区域上不满足格林公式的适用条件'
+            }
+        except Exception:
+            return {
+                'success': False,
+                'error': '格林公式验证失败：计算过程中发生错误，请检查向量场表达式与区域参数'
             }
 
     @staticmethod
@@ -696,12 +910,87 @@ class VectorFieldService:
         }
 
     @staticmethod
+    def _analyze_field(p_str: str, q_str: str,
+                        search_radius: float = SINGULARITY_SEARCH_RADIUS) -> Dict[str, Any]:
+        """
+        解析向量场并分析保守性。
+
+        向量场是保守场需要两个条件：
+        1. 旋度 curl(F) = ∂Q/∂x - ∂P/∂y 恒为零；
+        2. 定义域单连通，等价于向量场在定义域内没有奇点。
+
+        只满足第 1 条并不够：例如 F = (-y/(x²+y²), x/(x²+y²)) 的旋度恒为零，
+        但它在原点有奇点，去掉原点后的定义域不单连通，不存在全局势函数。
+
+        Returns:
+            dict: {'P', 'Q', 'curl_expr', 'curl_str', 'curl_is_zero', 'singularities'}
+        """
+        x, y = sp.symbols('x y')
+        P = _safe_parse(p_str)
+        Q = _safe_parse(q_str)
+
+        curl_expr = sp.diff(Q, x) - sp.diff(P, y)
+        curl_str = sp.simplify(curl_expr)
+        singularities = _find_singular_points(
+            P, Q, x, y,
+            (-search_radius, search_radius, -search_radius, search_radius)
+        )
+        return {
+            'P': P,
+            'Q': Q,
+            'curl_expr': curl_expr,
+            'curl_str': curl_str,
+            'curl_is_zero': bool(curl_str == 0),
+            'singularities': singularities
+        }
+
+    @staticmethod
+    def _conservative_result(analysis: Dict[str, Any]) -> Dict[str, Any]:
+        """由保守性分析结果构造对外响应。"""
+        x, y = sp.symbols('x y')
+        curl_str = analysis['curl_str']
+        singularities = analysis['singularities']
+        is_conservative = analysis['curl_is_zero'] and not singularities
+
+        # 计算典型点的旋度值
+        curl_func = sp.lambdify((x, y), curl_str, 'numpy')
+        test_points = [(0, 0), (1, 1), (-1, -1)]
+        curl_values = []
+        for px, py in test_points:
+            try:
+                val = curl_func(px, py)
+                if np.isfinite(val):
+                    curl_values.append(float(val))
+                else:
+                    curl_values.append(0.0)
+            except Exception:
+                curl_values.append(0.0)
+
+        if is_conservative:
+            message = '该向量场是保守场'
+        elif singularities:
+            message = (f'该向量场不是保守场：向量场在 {_format_points(singularities)} 处存在奇点，'
+                       f'定义域不单连通，旋度恒为零只是保守场的必要条件，此时不存在全局势函数')
+        else:
+            message = '该向量场不是保守场（旋度不为零）'
+
+        return {
+            'success': True,
+            'is_conservative': is_conservative,
+            'curl_expression': str(curl_str),
+            'curl_value': curl_values[0] if curl_values else 0.0,
+            'curl_at_points': curl_values,
+            'message': message
+        }
+
+    @staticmethod
     def is_conservative(p_str: str, q_str: str) -> Dict[str, Any]:
         """
         检查向量场是否保守
 
         向量场 F = (P, Q) 是保守场的条件：
-        1. curl(F) = ∂Q/∂x - ∂P/∂y = 0（在单连通区域内）
+        1. curl(F) = ∂Q/∂x - ∂P/∂y = 0（在定义域上恒成立）
+        2. 定义域单连通（向量场没有奇点）
 
         Args:
             p_str: 向量场 x 分量 P(x, y)
@@ -710,40 +999,9 @@ class VectorFieldService:
         Returns:
             dict: 包含是否保守、旋度表达式等信息
         """
-        x, y = sp.symbols('x y')
         try:
-            P = _safe_parse(p_str)
-            Q = _safe_parse(q_str)
-
-            # 计算旋度 curl(F) = ∂Q/∂x - ∂P/∂y
-            curl_expr = sp.diff(Q, x) - sp.diff(P, y)
-            curl_str = sp.simplify(curl_expr)
-
-            # 判断旋度是否为零
-            is_conservative = sp.simplify(curl_str) == 0
-
-            # 计算典型点的旋度值
-            curl_func = sp.lambdify((x, y), curl_str, 'numpy')
-            test_points = [(0, 0), (1, 1), (-1, -1)]
-            curl_values = []
-            for px, py in test_points:
-                try:
-                    val = curl_func(px, py)
-                    if np.isfinite(val):
-                        curl_values.append(float(val))
-                    else:
-                        curl_values.append(0.0)
-                except:
-                    curl_values.append(0.0)
-
-            return {
-                'success': True,
-                'is_conservative': is_conservative,
-                'curl_expression': str(curl_str),
-                'curl_value': curl_values[0] if curl_values else 0.0,
-                'curl_at_points': curl_values,
-                'message': '该向量场是保守场' if is_conservative else '该向量场不是保守场（旋度不为零）'
-            }
+            analysis = VectorFieldService._analyze_field(p_str, q_str)
+            return VectorFieldService._conservative_result(analysis)
         except Exception as e:
             return {
                 'success': False,
@@ -767,19 +1025,25 @@ class VectorFieldService:
         """
         x, y = sp.symbols('x y')
         try:
-            P = _safe_parse(p_str)
-            Q = _safe_parse(q_str)
+            # 保守性判定必须同时考虑奇点：含奇点的场旋度恒为零，但不是保守场，
+            # 对它做积分只会得到复值的伪势函数，必须在积分前拦下。
+            analysis = VectorFieldService._analyze_field(p_str, q_str)
+            P = analysis['P']
+            Q = analysis['Q']
+            curl_str = analysis['curl_str']
+            singularities = analysis['singularities']
 
-            # 首先检查旋度
-            curl_expr = sp.diff(Q, x) - sp.diff(P, y)
-            curl_str = sp.simplify(curl_expr)
-
-            if sp.simplify(curl_str) != 0:
+            if not analysis['curl_is_zero'] or singularities:
+                if singularities:
+                    reason = (f'向量场在 {_format_points(singularities)} 处存在奇点，'
+                              f'定义域不单连通，不是保守场，不存在全局势函数')
+                else:
+                    reason = '向量场不是保守场（旋度不为零），不存在势函数'
                 return {
                     'success': True,
                     'is_conservative': False,
                     'potential_function': None,
-                    'error': '向量场不是保守场，不存在势函数',
+                    'error': reason,
                     'curl_expression': str(curl_str)
                 }
 
@@ -855,13 +1119,28 @@ class VectorFieldService:
             dict: 包含等值线数据
         """
         try:
+            # 含奇点的场不存在全局势函数，先给出明确的中文提示而不是笼统失败
+            analysis = VectorFieldService._analyze_field(p_str, q_str)
+            singularities = analysis['singularities']
+            if singularities:
+                return {
+                    'success': False,
+                    'error': (f'向量场在 {_format_points(singularities)} 处存在奇点，定义域不单连通，'
+                              f'不是全局保守场，不存在全局势函数，无法计算势函数等值线')
+                }
+            if not analysis['curl_is_zero']:
+                return {
+                    'success': False,
+                    'error': '向量场不是保守场（旋度不为零），不存在势函数，无法计算势函数等值线'
+                }
+
             # 首先计算势函数
             potential_result = VectorFieldService.find_potential(p_str, q_str)
 
             if not potential_result.get('success') or not potential_result.get('is_conservative'):
                 return {
                     'success': False,
-                    'error': '向量场不是保守场，无法计算势函数等值线'
+                    'error': potential_result.get('error') or '向量场不是保守场，无法计算势函数等值线'
                 }
 
             potential_str = potential_result.get('potential_function')
@@ -925,13 +1204,17 @@ class VectorFieldService:
             dict: 包含各路径积分结果和比较
         """
         try:
-            # 首先检查是否是保守场
-            conservative_check = VectorFieldService.is_conservative(p_str, q_str)
+            num_points = max(2, int(num_points))
+
+            # 首先检查是否是保守场（保守性判定已包含奇点检测）
+            analysis = VectorFieldService._analyze_field(p_str, q_str)
+            conservative_check = VectorFieldService._conservative_result(analysis)
             is_conservative = conservative_check.get('is_conservative', False)
+            singularities = analysis['singularities']
 
             x_sym, y_sym, t = sp.symbols('x y t')
-            P = _safe_parse(p_str)
-            Q = _safe_parse(q_str)
+            P = analysis['P']
+            Q = analysis['Q']
 
             def generate_path(path_type: str, **kwargs):
                 """生成参数化路径"""
@@ -968,7 +1251,9 @@ class VectorFieldService:
                                    Q.subs({x_sym: seg_x, y_sym: seg_y}) * dy_dt
                         integrand_func = sp.lambdify(t, integrand, 'numpy')
                         t_vals = np.linspace(seg_range[0], seg_range[1], num_points)
-                        integral_vals = integrand_func(t_vals)
+                        # 被积函数化为常数时 lambdify 返回标量，必须广播成与采样点等长
+                        # 的数组，否则梯形积分会因形状不匹配而越界。
+                        integral_vals = _as_grid(integrand_func(t_vals), t_vals.shape)
                         if not np.isfinite(integral_vals).all():
                             integral_vals = np.where(np.isfinite(integral_vals), integral_vals, 0)
                         total += _trapezoid(integral_vals, t_vals)
@@ -980,7 +1265,8 @@ class VectorFieldService:
                                Q.subs({x_sym: x_t, y_sym: y_t}) * dy_dt
                     integrand_func = sp.lambdify(t, integrand, 'numpy')
                     t_vals = np.linspace(t_range[0], t_range[1], num_points)
-                    integral_vals = integrand_func(t_vals)
+                    # 同上：常数被积函数要广播成网格，否则梯形积分数组越界
+                    integral_vals = _as_grid(integrand_func(t_vals), t_vals.shape)
                     if not np.isfinite(integral_vals).all():
                         integral_vals = np.where(np.isfinite(integral_vals), integral_vals, 0)
                     return _trapezoid(integral_vals, t_vals)
@@ -1006,8 +1292,38 @@ class VectorFieldService:
                     return list(x_pts), list(y_pts)
                 return [], []
 
+            def distance_to_path(x_t, y_t, t_range, px, py, samples=400):
+                """点到参数化路径的最小距离。"""
+                t_vals = np.linspace(t_range[0], t_range[1], samples)
+                x_func = sp.lambdify(t, x_t, 'numpy')
+                y_func = sp.lambdify(t, y_t, 'numpy')
+                x_pts = np.asarray(x_func(t_vals), dtype=float).reshape(-1)
+                y_pts = np.asarray(y_func(t_vals), dtype=float).reshape(-1)
+                return float(np.min(np.hypot(x_pts - px, y_pts - py)))
+
+            def distance_to_any_path(path_type, px, py):
+                """点到指定路径（折线路径取各段最小值）的最小距离。"""
+                if path_type == 'broken':
+                    segments, _ = generate_path(path_type)
+                    return min(distance_to_path(seg_x, seg_y, seg_range, px, py)
+                               for seg_x, seg_y, seg_range in segments)
+                x_t, y_t, t_range, _ = generate_path(path_type)
+                return distance_to_path(x_t, y_t, t_range, px, py)
+
             # 计算各路径积分
             paths = ['straight', 'broken', 'parabola']
+
+            # 积分路径经过奇点时线积分不存在，此时无法比较各路径的积分值
+            for px, py in singularities:
+                for path_type in paths:
+                    if distance_to_any_path(path_type, px, py) < 1e-6:
+                        return {
+                            'success': False,
+                            'error': (f'积分路径经过向量场的奇点 ({px:.4g}, {py:.4g})，'
+                                      f'线积分在该点不存在，无法验证路径无关性'),
+                            'is_conservative': False
+                        }
+
             integrals = []
             path_points = {}
 
@@ -1052,10 +1368,10 @@ class VectorFieldService:
                     'error': rel_err
                 })
 
-            # 判断是否路径无关
-            tolerance = 1e-6
+            # 判断是否路径无关：保守场上各路径积分应在数值误差内相等
+            tolerance = 1e-3
             is_independent = is_conservative and all(
-                abs(d['difference']) < tolerance * max(1, max_val) for d in differences
+                abs(d['difference']) <= max(1e-9, tolerance * max_val) for d in differences
             )
 
             return {
@@ -1077,7 +1393,7 @@ class VectorFieldService:
         except Exception as e:
             return {
                 'success': False,
-                'error': str(e),
+                'error': f'路径无关性验证失败：{e}',
                 'is_conservative': False
             }
 

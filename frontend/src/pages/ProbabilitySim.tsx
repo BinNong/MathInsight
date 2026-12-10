@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import { probabilityApi, LLNSimulateRequest, LLNResultData } from '../services/api'
 import PageHeader from '../components/PageHeader'
@@ -10,7 +12,17 @@ import ErrorState from '../components/ErrorState'
 import VisualizationWorkspace from '../components/VisualizationWorkspace'
 import CollapsibleSection from '../components/CollapsibleSection'
 import { axisWithView, readViewRange, type ViewRange } from '../utils/viewRange'
-import { AZURITE, CINNABAR, GAMBOGE, INDIGO, INK_2, INK_3, MALACHITE, PAPER_CARD, PURPLE } from '../lib/plotTheme'
+import {
+  AZURITE,
+  CINNABAR,
+  GAMBOGE,
+  INDIGO,
+  INK_2,
+  INK_3,
+  MALACHITE,
+  PAPER_CARD,
+  PURPLE,
+} from '../lib/plotTheme'
 import { fmt, labelStyle } from '../lib/plotAnnotations'
 import { useShareState } from '../lib/shareState'
 
@@ -31,6 +43,33 @@ import { useShareState } from '../lib/shareState'
 
 /** 实验类型：后两种是连续分布 */
 type ExperimentType = 'coin' | 'dice' | 'uniform' | 'exponential' | 'normal' | 'cauchy'
+
+/** 虚线样式 */
+type DashStyle = 'solid' | 'dot' | 'dash' | 'longdash' | 'dashdot'
+
+/** 一条 trace 的描述：只写本页真正用到的字段 */
+interface Trace {
+  x?: Array<number | null>
+  y?: Array<number | null>
+  type?: 'scatter' | 'bar'
+  mode?: 'lines' | 'markers' | 'lines+markers'
+  name?: string
+  width?: number
+  fill?: 'toself' | 'tonexty'
+  fillcolor?: string
+  line?: { color?: string; width?: number; dash?: DashStyle }
+  marker?: {
+    color?: string
+    size?: number
+    symbol?: string
+    line?: { color?: string; width?: number }
+  }
+  hoverinfo?: string
+  showlegend?: boolean
+}
+
+/** 图上标注：plotly 的字段很宽，这里用宽松的键值对描述 */
+type Annotation = Record<string, unknown>
 
 /** 全部参数放在一起，切换类型时只重置该类型用到的那几个 */
 interface AllParams {
@@ -235,7 +274,11 @@ function theoreticalMoments(
     case 'cauchy':
     default:
       // 柯西分布：∫|x|f(x)dx 发散，期望与方差都不存在
-      return { expected: null, variance: null, label: `柯西分布（x₀ = ${params.x0}, γ = ${params.gamma}）` }
+      return {
+        expected: null,
+        variance: null,
+        label: `柯西分布（x₀ = ${params.x0}, γ = ${params.gamma}）`,
+      }
   }
 }
 
@@ -286,7 +329,11 @@ export default function ProbabilitySim() {
   // 实验配置
   // 分享状态：实验类型、样本量与随机种子编码进 URL，复制链接即可复现这条收敛曲线。
   // 各实验自己的分布参数不进链接：不同类型的参数集不一样，坏链接容易拼出无效组合。
-  const { initial: shared, publish: publishShare } = useShareState({ exp: 'coin', n: 200, seed: 42 })
+  const { initial: shared, publish: publishShare } = useShareState({
+    exp: 'coin',
+    n: 200,
+    seed: 42,
+  })
   const sharedExp: ExperimentType = (Object.keys(TYPE_DEFAULTS) as ExperimentType[]).includes(
     shared.exp as ExperimentType
   )
@@ -324,7 +371,10 @@ export default function ProbabilitySim() {
 
   const requestIdRef = useRef(0)
 
-  const moments = useMemo(() => theoreticalMoments(experimentType, params), [experimentType, params])
+  const moments = useMemo(
+    () => theoreticalMoments(experimentType, params),
+    [experimentType, params]
+  )
 
   /**
    * 换分布 / 换参数时回到自动定标。
@@ -499,9 +549,11 @@ export default function ProbabilitySim() {
   const sigma = data && data.variance !== null ? Math.sqrt(data.variance) : null
 
   /** 偏差 |X̄ₙ − E[X]|：期望不存在时无定义 */
-  const deviation = currentMean !== null && expected !== null ? Math.abs(currentMean - expected) : null
+  const deviation =
+    currentMean !== null && expected !== null ? Math.abs(currentMean - expected) : null
   /** 95% 近似带的半宽 μ ± 1.96σ/√n */
-  const bandHalf = expected !== null && sigma !== null && shown > 0 ? (Z95 * sigma) / Math.sqrt(shown) : null
+  const bandHalf =
+    expected !== null && sigma !== null && shown > 0 ? (Z95 * sigma) / Math.sqrt(shown) : null
   const inBand = deviation !== null && bandHalf !== null ? deviation <= bandHalf : null
 
   /**
@@ -520,7 +572,9 @@ export default function ProbabilitySim() {
       }
     }
     const quarter = Math.max(1, Math.floor(shown / 4))
-    const deviations = data.cumulativeMeans.slice(0, shown).map((value) => Math.abs(value - expected))
+    const deviations = data.cumulativeMeans
+      .slice(0, shown)
+      .map((value) => Math.abs(value - expected))
     const early = deviations.slice(0, quarter).reduce((sum, value) => sum + value, 0) / quarter
     const late = deviations.slice(-quarter).reduce((sum, value) => sum + value, 0) / quarter
     const shrinking = late < early
@@ -615,14 +669,14 @@ export default function ProbabilitySim() {
     setProgress(0)
   }
 
-  const handleRelayout = (event: any) => {
-    const next = readViewRange(event, viewRange)
+  const handleRelayout = (event: PlotRelayoutEvent) => {
+    const next = readViewRange(event as unknown as Record<string, unknown>, viewRange)
     if (next === 'reset') setViewRange(null)
     else if (next) setViewRange(next)
   }
 
   /** 主图数据 */
-  const plotData: any[] = []
+  const plotData: Trace[] = []
   if (data && total > 0) {
     const xs = Array.from({ length: total }, (_, i) => i + 1)
 
@@ -709,7 +763,7 @@ export default function ProbabilitySim() {
   }
 
   /** 图上标注：关键量写成具体数值 */
-  const annotations: any[] = []
+  const annotations: Annotation[] = []
   if (data && currentMean !== null) {
     if (expected !== null) {
       annotations.push({
@@ -757,7 +811,7 @@ export default function ProbabilitySim() {
       annotations.push({
         ...labelStyle(GAMBOGE),
         x: shown,
-        y: (expected as number + currentMean) / 2,
+        y: ((expected as number) + currentMean) / 2,
         xanchor: labelOnLeft ? 'right' : 'left',
         xshift: labelOnLeft ? -8 : 8,
         yanchor: 'middle',
@@ -766,7 +820,7 @@ export default function ProbabilitySim() {
     }
   }
 
-  const layout: any = data
+  const layout = data
     ? {
         // uirevision：动画与重绘时保留用户的缩放与平移；换「题目」时重新定标
         uirevision: 'lln-' + fitKey,
@@ -810,11 +864,7 @@ export default function ProbabilitySim() {
         y: values.map((value) => (counts.get(value) ?? 0) / visible.length),
         theoryX: values,
         theoryY: values.map((value) =>
-          data.type === 'coin'
-            ? value === 1
-              ? params.p
-              : 1 - params.p
-            : 1 / values.length
+          data.type === 'coin' ? (value === 1 ? params.p : 1 - params.p) : 1 / values.length
         ),
       }
     }
@@ -846,11 +896,7 @@ export default function ProbabilitySim() {
   const renderReadout = () => {
     if (!data) return null
     const bandText =
-      bandHalf === null
-        ? '不适用（E[X] 不存在）'
-        : inBand
-          ? '落在 95% 带内 ✓'
-          : '落在 95% 带外 ✗'
+      bandHalf === null ? '不适用（E[X] 不存在）' : inBand ? '落在 95% 带内 ✓' : '落在 95% 带外 ✗'
     const bandClass = bandHalf === null ? '' : inBand ? ' ok' : ' bad'
     return (
       <div className="viz-readout" aria-label="样本均值实时读数">
@@ -1146,11 +1192,7 @@ export default function ProbabilitySim() {
             </div>
 
             <div className="button-stack">
-              <button
-                className="btn btn-primary"
-                onClick={handleStart}
-                disabled={loading}
-              >
+              <button className="btn btn-primary" onClick={handleStart} disabled={loading}>
                 {loading ? '加载中...' : data ? '换一批样本' : '开始模拟'}
               </button>
               <button className="btn btn-secondary" onClick={clearResult}>
@@ -1178,8 +1220,8 @@ export default function ProbabilitySim() {
                   {renderReadout()}
                   <div className="visualization-plot-wrapper">
                     <Plot
-                      data={plotData}
-                      layout={layout}
+                      data={plotData as unknown as PlotParams['data']}
+                      layout={layout as unknown as PlotParams['layout']}
                       config={{ responsive: true, scrollZoom: true }}
                       onRelayout={handleRelayout}
                       style={{ width: '100%', height: '100%' }}
@@ -1226,27 +1268,29 @@ export default function ProbabilitySim() {
               {distribution ? (
                 <div style={{ position: 'relative', height: '260px' }}>
                   <Plot
-                    data={[
-                      {
-                        x: distribution.x,
-                        y: distribution.y,
-                        type: 'bar',
-                        width: distribution.width,
-                        marker: { color: MALACHITE },
-                        name: '经验频率',
-                        showlegend: false,
-                      },
-                      {
-                        x: distribution.theoryX,
-                        y: distribution.theoryY,
-                        type: 'scatter',
-                        mode: 'lines+markers',
-                        line: { color: INDIGO, width: 1.8 },
-                        marker: { color: INDIGO, size: 5, symbol: 'diamond' },
-                        name: distribution.discrete ? '理论概率' : '理论密度',
-                        showlegend: false,
-                      },
-                    ] as any}
+                    data={
+                      [
+                        {
+                          x: distribution.x,
+                          y: distribution.y,
+                          type: 'bar',
+                          width: distribution.width,
+                          marker: { color: MALACHITE },
+                          name: '经验频率',
+                          showlegend: false,
+                        },
+                        {
+                          x: distribution.theoryX,
+                          y: distribution.theoryY,
+                          type: 'scatter',
+                          mode: 'lines+markers',
+                          line: { color: INDIGO, width: 1.8 },
+                          marker: { color: INDIGO, size: 5, symbol: 'diamond' },
+                          name: distribution.discrete ? '理论概率' : '理论密度',
+                          showlegend: false,
+                        },
+                      ] as unknown as PlotParams['data']
+                    }
                     layout={
                       {
                         autosize: true,
@@ -1261,7 +1305,7 @@ export default function ProbabilitySim() {
                         yaxis: { title: '频率' },
                         showlegend: false,
                         margin: { t: 20, r: 20, b: 40, l: 50 },
-                      } as any
+                      } as unknown as PlotParams['layout']
                     }
                     config={{ responsive: true, displayModeBar: false }}
                     style={{ width: '100%', height: '100%' }}
@@ -1300,15 +1344,15 @@ export default function ProbabilitySim() {
                   </p>
                   {experimentType === 'cauchy' && (
                     <p className="viz-note">
-                      柯西分布是重尾分布：n 个样本的平均仍服从柯西分布
-                      Cauchy(0, γ/n)，所以它确实会向 0 收缩，但永远保持重尾，
-                      而且它自己的期望依然不存在——用 X̄ₙ 估计 E[X] 在这里没有定义。
+                      柯西分布是重尾分布：n 个样本的平均仍服从柯西分布 Cauchy(0,
+                      γ/n)，所以它确实会向 0 收缩，但永远保持重尾， 而且它自己的期望依然不存在——用
+                      X̄ₙ 估计 E[X] 在这里没有定义。
                     </p>
                   )}
                   {experimentType !== 'cauchy' && bandHalf !== null && (
                     <p className="viz-note">
-                      95% 近似带 μ ± 1.96σ/√n 来自中心极限定理的正态近似，
-                      n 较小时只能当参考；它随 n 增大而变窄，正好用来量度「收敛有多快」。
+                      95% 近似带 μ ± 1.96σ/√n 来自中心极限定理的正态近似， n 较小时只能当参考；它随
+                      n 增大而变窄，正好用来量度「收敛有多快」。
                     </p>
                   )}
                 </>
@@ -1318,11 +1362,11 @@ export default function ProbabilitySim() {
             <CollapsibleSection title="大数定律说明" defaultExpanded={false}>
               <p style={{ fontSize: '0.875rem', lineHeight: 1.7 }}>
                 <strong>辛钦大数定律</strong>：设 X₁, X₂, … 独立同分布，且
-                <strong> E[X₁] = μ 有限</strong>，则样本均值 X̄ₙ = (X₁ + ⋯ + Xₙ)/n
-                依概率收敛于 μ。
+                <strong> E[X₁] = μ 有限</strong>，则样本均值 X̄ₙ = (X₁ + ⋯ + Xₙ)/n 依概率收敛于 μ。
                 <br />
                 <br />
-                <span style={{ color: CINNABAR }}>—</span> 朱砂色曲线：样本均值 X̄ₙ 随试验次数 n 的变化
+                <span style={{ color: CINNABAR }}>—</span> 朱砂色曲线：样本均值 X̄ₙ 随试验次数 n
+                的变化
                 <br />
                 <span style={{ color: INDIGO }}>--</span> 靛蓝虚线：理论期望 E[X] = μ
                 <br />

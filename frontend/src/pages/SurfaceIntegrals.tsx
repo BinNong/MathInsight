@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { PlotParams } from 'react-plotly.js'
+import type { Camera, DataTitle, Layout, PlotRelayoutEvent } from 'plotly.js'
 import Plot from '../components/Plot'
 import { vectorFieldApi, SurfacePreset, SurfaceIntegralData, SurfaceType } from '../services/api'
 import PageHeader from '../components/PageHeader'
@@ -301,8 +303,7 @@ function compileExpression(source: string): ExprNode {
         const first = args[0]
         const second = args[1]
         if (!first) throw new Error(`函数「${name}」缺少参数`)
-        return (scope) =>
-          fn(first(scope), second ? second(scope) : 0)
+        return (scope) => fn(first(scope), second ? second(scope) : 0)
       }
       if (lowered === 'pi') return () => Math.PI
       if (lowered === 'e') return () => Math.E
@@ -362,13 +363,49 @@ interface SceneView {
   z: [number, number]
 }
 
+/** 曲面网格：每个坐标是一张二维表，未铺开的部分用 null 表示 */
+type GridMatrix = number[][] | Array<Array<number | null>>
+
+/**
+ * 一条 trace 的描述。本页有曲面（surface）、法向量锥（cone）与前沿折线（scatter3d）
+ * 三种，只写真正用到的字段，避免 any。
+ */
+interface Trace {
+  type?: 'surface' | 'cone' | 'scatter3d'
+  x?: number[] | GridMatrix
+  y?: number[] | GridMatrix
+  z?: number[] | GridMatrix
+  u?: number[]
+  v?: number[]
+  w?: number[]
+  color?: number[] | string
+  colorscale?: [number, string][]
+  cmin?: number
+  cmax?: number
+  opacity?: number
+  showscale?: boolean
+  showlegend?: boolean
+  hoverinfo?: string
+  hovertemplate?: string
+  lighting?: { ambient?: number; diffuse?: number; specular?: number; roughness?: number }
+  sizemode?: string
+  sizeref?: number
+  anchor?: string
+  mode?: string
+  line?: { color?: string; width?: number }
+  text?: string[]
+  textposition?: string
+  textfont?: { family?: string; size?: number; color?: string }
+  marker?: { size?: number; color?: string }
+}
+
 /**
  * 从 plotly_relayout 事件里读出三维场景的坐标轴范围。
  *
  * 三维图上双击复位会给出 autorange 事件；拖动旋转相机不会改坐标轴范围，
  * 那部分交给 camera.uirevision 保留。
  */
-function readSceneView(event: any): SceneView | 'reset' | null {
+function readSceneView(event: Record<string, unknown>): SceneView | 'reset' | null {
   if (!event) return null
   if (event['scene.xaxis.autorange'] === true) return 'reset'
   const pick = (axis: string): [number, number] | null => {
@@ -638,11 +675,7 @@ function regionFor(kind: SurfaceKind, half: HalfChoice, grid: SurfaceGrid): Regi
  * 权重按节点的实际位置算，所以抽稀后的粗网格（非均匀间隔）同样成立；
  * 首尾节点还会带上区域边界多出来的那一小段，取半时才不会整体偏移。
  */
-function nodeWeights(
-  positions: number[],
-  lower: number,
-  upper: number
-): number[] {
+function nodeWeights(positions: number[], lower: number, upper: number): number[] {
   const count = positions.length
   const weights = new Array<number>(count).fill(0)
   if (count === 1) {
@@ -654,7 +687,8 @@ function nodeWeights(
       weights[i] = (positions[1] - positions[0]) / 2 + Math.max(0, positions[0] - lower)
     } else if (i === count - 1) {
       weights[i] =
-        (positions[count - 1] - positions[count - 2]) / 2 + Math.max(0, upper - positions[count - 1])
+        (positions[count - 1] - positions[count - 2]) / 2 +
+        Math.max(0, upper - positions[count - 1])
     } else {
       weights[i] = (positions[i + 1] - positions[i - 1]) / 2
     }
@@ -1288,11 +1322,13 @@ export default function SurfaceIntegrals() {
   }, [grid, state.surfaceKind, state.graphShape, state.graphRadius])
 
   const rowIndices = useMemo(
-    () => Array.from({ length: region.rowEnd - region.rowStart + 1 }, (_, i) => region.rowStart + i),
+    () =>
+      Array.from({ length: region.rowEnd - region.rowStart + 1 }, (_, i) => region.rowStart + i),
     [region]
   )
   const colIndices = useMemo(
-    () => Array.from({ length: region.colEnd - region.colStart + 1 }, (_, i) => region.colStart + i),
+    () =>
+      Array.from({ length: region.colEnd - region.colStart + 1 }, (_, i) => region.colStart + i),
     [region]
   )
 
@@ -1408,7 +1444,11 @@ export default function SurfaceIntegrals() {
   }, [filledRows, region])
 
   // 后端通量与本地重算的对照（未取半、未遮罩时两者应当一致）
-  const backendComparison = useMemo((): { backend: number; local: number; relative: number } | null => {
+  const backendComparison = useMemo((): {
+    backend: number
+    local: number
+    relative: number
+  } | null => {
     if (!backendData || !backendData.success || !result) return null
     if (state.half !== 'full' || mask) return null
     const backend = backendData.surface_integral
@@ -1441,9 +1481,9 @@ export default function SurfaceIntegrals() {
     return { text: `未收敛（粗网格差 ${fmt(convergence.relative, 3)}）`, tone: 'bad' as const }
   }, [convergence])
 
-  const traces = useMemo((): any[] => {
+  const traces = useMemo((): Trace[] => {
     if (!grid || !result) return []
-    const plots: any[] = []
+    const plots: Trace[] = []
 
     // 未铺开的底面：压得很淡，只交代轮廓
     plots.push({
@@ -1501,7 +1541,9 @@ export default function SurfaceIntegrals() {
           const nz = grid.nz[i]?.[j]
           const norm = Math.sqrt(nx * nx + ny * ny + nz * nz)
           if (
-            ![px, py, pz, nx, ny, nz].every((value) => typeof value === 'number' && Number.isFinite(value)) ||
+            ![px, py, pz, nx, ny, nz].every(
+              (value) => typeof value === 'number' && Number.isFinite(value)
+            ) ||
             norm < 1e-12
           ) {
             continue
@@ -1510,10 +1552,7 @@ export default function SurfaceIntegrals() {
           const fy = grid.Fq[i][j]
           const fz = grid.Fr[i][j]
           const magnitude = Math.sqrt(fx * fx + fy * fy + fz * fz)
-          const cosine =
-            magnitude > 1e-12
-              ? (fx * nx + fy * ny + fz * nz) / (magnitude * norm)
-              : 0
+          const cosine = magnitude > 1e-12 ? (fx * nx + fy * ny + fz * nz) / (magnitude * norm) : 0
           coneX.push(px)
           coneY.push(py)
           coneZ.push(pz)
@@ -1647,14 +1686,7 @@ export default function SurfaceIntegrals() {
     }
 
     return plots
-  }, [
-    grid,
-    result,
-    filledRows,
-    region,
-    state.showNormal,
-    state.showField,
-  ])
+  }, [grid, result, filledRows, region, state.showNormal, state.showField])
 
   // ============ 布局 ============
 
@@ -1698,11 +1730,7 @@ export default function SurfaceIntegrals() {
           ? '∬_S |F| dS'
           : '∬_S c dS'
     const averageLabel =
-      state.integralKind === 'second'
-        ? '⟨F·n̂⟩'
-        : state.firstIntegrand === 'field'
-          ? '⟨|F|⟩'
-          : '⟨c⟩'
+      state.integralKind === 'second' ? '⟨F·n̂⟩' : state.firstIntegrand === 'field' ? '⟨|F|⟩' : '⟨c⟩'
     return [
       {
         ...labelStyle(INK, {
@@ -1744,7 +1772,7 @@ export default function SurfaceIntegrals() {
   }, [result, state.integralKind, state.firstIntegrand, filledRatio, partial])
 
   const layout = useMemo(
-    (): any => ({
+    (): Partial<Layout> => ({
       title: {
         text: `曲面积分 · ${SURFACE_LABELS[state.surfaceKind]} · ${
           state.orientation === 'outward'
@@ -1758,14 +1786,24 @@ export default function SurfaceIntegrals() {
         font: { family: PLOT_SERIF, size: 15, color: INK },
       },
       scene: {
-        xaxis: { title: 'x', range: sceneView?.x ?? axisRanges.x },
-        yaxis: { title: 'y', range: sceneView?.y ?? axisRanges.y },
-        zaxis: { title: 'z', range: sceneView?.z ?? axisRanges.z },
+        xaxis: {
+          title: 'x' as unknown as Partial<DataTitle>,
+          range: sceneView?.x ?? axisRanges.x,
+        },
+        yaxis: {
+          title: 'y' as unknown as Partial<DataTitle>,
+          range: sceneView?.y ?? axisRanges.y,
+        },
+        zaxis: {
+          title: 'z' as unknown as Partial<DataTitle>,
+          range: sceneView?.z ?? axisRanges.z,
+        },
         aspectmode: 'cube',
+        // plotly 的 Camera 类型里没有 uirevision，但场景相机确实支持这个字段
         camera: {
           eye: { x: 1.6, y: 1.6, z: 1.1 },
           uirevision: 'surface-camera',
-        },
+        } as Partial<Camera> & { uirevision?: string },
       },
       margin: { t: 44, r: 16, b: 24, l: 16 },
       showlegend: false,
@@ -1776,13 +1814,13 @@ export default function SurfaceIntegrals() {
     [state, axisRanges, sceneView, annotations]
   )
 
-  const handleRelayout = (event: any) => {
-    const generic = readViewRange(event, null)
+  const handleRelayout = (event: PlotRelayoutEvent) => {
+    const generic = readViewRange(event as unknown as Record<string, unknown>, null)
     if (generic === 'reset') {
       setSceneView(null)
       return
     }
-    const next = readSceneView(event)
+    const next = readSceneView(event as unknown as Record<string, unknown>)
     if (next === 'reset') {
       setSceneView(null)
       return
@@ -1862,7 +1900,9 @@ export default function SurfaceIntegrals() {
       )
     }
     if (state.half !== 'full') {
-      list.push('当前只取了曲面的半边，通量由本地积分在子区域上重算，后端返回的仍是整张曲面的结果。')
+      list.push(
+        '当前只取了曲面的半边，通量由本地积分在子区域上重算，后端返回的仍是整张曲面的结果。'
+      )
     }
     if (state.surfaceKind === 'graph') {
       list.push('显式曲面 z = f(x,y) 后端不支持，网格、法向量与两类积分全部由页面本地计算。')
@@ -1892,31 +1932,26 @@ export default function SurfaceIntegrals() {
       list.push('第一类曲面积分的被积函数取向量场的模长 |F(x,y,z)|，它与曲面的定向无关。')
     }
     if (state.integralKind === 'first' && state.firstIntegrand === 'constant') {
-      list.push('第一类曲面积分的被积函数取常数 c，此时 ∬_S c dS = c · 面积，可用来核对面积是否算对。')
+      list.push(
+        '第一类曲面积分的被积函数取常数 c，此时 ∬_S c dS = c · 面积，可用来核对面积是否算对。'
+      )
     }
     return list
-  }, [
-    grid,
-    backendComparison,
-    state,
-    convergence,
-  ])
+  }, [grid, backendComparison, state, convergence])
 
   // ============ 读数条 ============
 
   const renderReadout = () => {
     if (!result) return null
     const averageLabel =
-      state.integralKind === 'second'
-        ? '⟨F·n̂⟩'
-        : state.firstIntegrand === 'field'
-          ? '⟨|F|⟩'
-          : '⟨c⟩'
+      state.integralKind === 'second' ? '⟨F·n̂⟩' : state.firstIntegrand === 'field' ? '⟨|F|⟩' : '⟨c⟩'
     return (
       <div className="viz-readout" aria-label="曲面积分实时读数">
         <div className="viz-readout-head">
           <span className="viz-readout-title">
-            {state.integralKind === 'second' ? '第二类曲面积分（通量）' : '第一类曲面积分（对面积）'}
+            {state.integralKind === 'second'
+              ? '第二类曲面积分（通量）'
+              : '第一类曲面积分（对面积）'}
           </span>
           <span className="viz-readout-formula">
             {state.integralKind === 'second'
@@ -2117,9 +2152,7 @@ export default function SurfaceIntegrals() {
                 <label>曲面类型</label>
                 <select
                   value={state.surfaceKind}
-                  onChange={(e) =>
-                    handleStateChange('surfaceKind', e.target.value as SurfaceKind)
-                  }
+                  onChange={(e) => handleStateChange('surfaceKind', e.target.value as SurfaceKind)}
                 >
                   {surfacePresets.map((preset) => (
                     <option key={preset.id} value={preset.id}>
@@ -2139,9 +2172,7 @@ export default function SurfaceIntegrals() {
                     max="2.5"
                     step="0.1"
                     value={state.surfaceRadius}
-                    onChange={(e) =>
-                      handleStateChange('surfaceRadius', parseFloat(e.target.value))
-                    }
+                    onChange={(e) => handleStateChange('surfaceRadius', parseFloat(e.target.value))}
                   />
                 </div>
               )}
@@ -2180,9 +2211,7 @@ export default function SurfaceIntegrals() {
                     <input
                       type="text"
                       value={state.graphExpression}
-                      onChange={(e) =>
-                        handleStateChange('graphExpression', e.target.value)
-                      }
+                      onChange={(e) => handleStateChange('graphExpression', e.target.value)}
                       placeholder="例如: x**2 + y**2"
                     />
                   </div>
@@ -2206,9 +2235,7 @@ export default function SurfaceIntegrals() {
                       max="2.5"
                       step="0.1"
                       value={state.graphRadius}
-                      onChange={(e) =>
-                        handleStateChange('graphRadius', parseFloat(e.target.value))
-                      }
+                      onChange={(e) => handleStateChange('graphRadius', parseFloat(e.target.value))}
                     />
                   </div>
                 </>
@@ -2257,7 +2284,10 @@ export default function SurfaceIntegrals() {
                   value={state.resolution}
                   onChange={(e) => handleStateChange('resolution', parseInt(e.target.value, 10))}
                 />
-                <div className="form-helper" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <div
+                  className="form-helper"
+                  style={{ display: 'flex', justifyContent: 'space-between' }}
+                >
                   <span>10（粗）</span>
                   <span>30</span>
                   <span>60（细）</span>
@@ -2271,8 +2301,7 @@ export default function SurfaceIntegrals() {
                     <button
                       key={preset.id}
                       className={
-                        'limit-example-chip ' +
-                        (state.surfaceKind === preset.id ? 'active' : '')
+                        'limit-example-chip ' + (state.surfaceKind === preset.id ? 'active' : '')
                       }
                       onClick={() => applySurface(preset)}
                       title={preset.description}
@@ -2356,7 +2385,7 @@ export default function SurfaceIntegrals() {
                   {renderReadout()}
                   <div className="visualization-plot-wrapper">
                     <Plot
-                      data={traces as any[]}
+                      data={traces as unknown as PlotParams['data']}
                       layout={layout}
                       config={{ responsive: true, scrollZoom: true }}
                       onRelayout={handleRelayout}
@@ -2385,9 +2414,9 @@ export default function SurfaceIntegrals() {
                 <strong>定向无关</strong>，把法向反过来数值不变。本页取 f = |F| 或常数 c。
               </p>
               <p>
-                <strong>第二类（对坐标 / 通量）</strong>：∬_S P dy dz + Q dz dx + R dx dy =
-                ∬_S F·n̂ dS，被积函数是向量场与<strong>有向面积元</strong>的点积，与定向有关，
-                法向取反数值<strong>变号</strong>。
+                <strong>第二类（对坐标 / 通量）</strong>：∬_S P dy dz + Q dz dx + R dx dy = ∬_S F·n̂
+                dS，被积函数是向量场与<strong>有向面积元</strong>的点积，与定向有关， 法向取反数值
+                <strong>变号</strong>。
               </p>
               {result && (
                 <p>
