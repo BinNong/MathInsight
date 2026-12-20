@@ -93,18 +93,35 @@
   --space-16: 4rem;
 
   /* 圆角：温润纸页裁切，既有书卷气又舒适柔和 */
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
-  --radius-2xl: 24px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-2xl: 30px;
   --radius-pill: 9999px;
 
   /* 阴影：纸张轻柔抬升，兼顾轮廓与温润层次 */
-  --shadow-card: 0 2px 8px rgba(28, 26, 23, 0.045), 0 1px 2px rgba(28, 26, 23, 0.04);
-  --shadow-elevated: 0 8px 20px -6px rgba(28, 26, 23, 0.1), 0 2px 6px rgba(28, 26, 23, 0.04);
-  --shadow-lg: 0 14px 32px -10px rgba(28, 26, 23, 0.14), 0 4px 10px rgba(28, 26, 23, 0.05);
-  --shadow-sticky: 0 2px 10px rgba(28, 26, 23, 0.06);
+  --shadow-card: 0 1px 2px rgba(28, 26, 23, 0.04), 0 8px 24px -14px rgba(28, 26, 23, 0.22);
+  --shadow-elevated: 0 2px 4px rgba(28, 26, 23, 0.04), 0 18px 40px -20px rgba(28, 26, 23, 0.3);
+  --shadow-lg: 0 24px 56px -22px rgba(28, 26, 23, 0.36), 0 6px 16px -8px rgba(28, 26, 23, 0.12);
+  --shadow-sticky: 0 8px 30px -12px rgba(28, 26, 23, 0.16);
+
+  /* 墨夜星图 · 视觉升级：极光流色与夜墨舞台 */
+  --night: #08110e;
+  --night-2: #101d18;
+  --night-3: #16261f;
+  --night-text: #f6f1e5;
+  --night-muted: rgba(246, 241, 229, 0.64);
+  --night-rule: rgba(246, 241, 229, 0.14);
+  --ember: #ff5a36;
+  --ember-soft: #ff8a5c;
+  --gold: #f7b955;
+  --jade: #35d6a4;
+  --azure: #5aa7ff;
+  --grad-hot: linear-gradient(120deg, #ff7548 0%, #e04a2f 48%, #a83a2c 100%);
+  --grad-spectrum: linear-gradient(100deg, #ff6a3d 0%, #f7b955 36%, #35d6a4 68%, #5aa7ff 100%);
+  --glow-ember: 0 16px 38px -12px rgba(255, 90, 54, 0.65);
+  --glow-jade: 0 0 24px -4px rgba(53, 214, 164, 0.55);
 
   /* 动效 */
   --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -160,9 +177,16 @@ body {
   font-family: var(--font-sans);
   background-color: var(--background);
   background-image:
+    radial-gradient(1100px 640px at 86% -8%, rgba(255, 138, 92, 0.14), transparent 62%),
+    radial-gradient(900px 620px at -6% 34%, rgba(53, 214, 164, 0.08), transparent 60%),
+    radial-gradient(800px 560px at 100% 78%, rgba(90, 167, 255, 0.06), transparent 60%),
     var(--paper-grain), linear-gradient(to right, rgba(138, 130, 113, 0.05) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(138, 130, 113, 0.05) 1px, transparent 1px);
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat, repeat;
   background-size:
+    auto,
+    auto,
+    auto,
     240px 240px,
     32px 32px,
     32px 32px;
@@ -171,8 +195,18 @@ body {
 }
 
 ::selection {
-  background: rgba(156, 59, 46, 0.18);
+  background: rgba(255, 106, 61, 0.26);
   color: var(--ink);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 /* 衬线标题：科学典籍气质 */
@@ -237,7 +271,7 @@ pre,
   padding: 0.4375rem 0.875rem;
   border: 1px solid var(--rule);
   border-radius: var(--radius-pill);
-  background: rgba(251, 250, 245, 0.72);
+  background: rgba(255, 253, 247, 0.78);
   color: var(--text-muted);
   font-family: var(--font-serif);
   font-size: 0.8125rem;
@@ -251,6 +285,8 @@ pre,
   border-color: var(--primary);
   background: var(--primary-subtle);
   color: var(--primary);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px -10px rgba(156, 59, 46, 0.45);
 }
 
 .quick-search-button svg {
@@ -322,17 +358,20 @@ kbd {
 
 /* 主按钮：朱砂印章，内侧一圈细线压出印泥的边 */
 .btn-primary {
-  background: var(--primary);
+  background: var(--grad-hot);
   color: white;
-  border-color: var(--primary);
+  border-color: transparent;
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
-    0 1px 0 rgba(28, 26, 23, 0.18);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 10px 22px -10px rgba(255, 90, 54, 0.55);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover);
-  border-color: var(--primary-hover);
+  background: linear-gradient(120deg, #ff835a, #ea5335 48%, #b23f2f 100%);
+  border-color: transparent;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 14px 28px -10px rgba(255, 90, 54, 0.68);
 }
 
 .btn-primary:active:not(:disabled) {
@@ -955,18 +994,41 @@ input[type='range']:focus-visible::-moz-range-thumb {
    Page Header：书眉 + 双线
    ===================================================== */
 
+/* 深墨命令栏：像一块横贯页面的夜墨石板，底部一道极光细线 */
 .detail-header {
   padding: var(--space-3) var(--space-6);
-  background: rgba(244, 241, 232, 0.9);
-  backdrop-filter: saturate(1.2) blur(10px);
-  -webkit-backdrop-filter: saturate(1.2) blur(10px);
-  border-bottom: 3px double var(--rule-strong);
+  background:
+    radial-gradient(60% 180% at 88% 0%, rgba(255, 106, 61, 0.16), transparent 60%),
+    rgba(9, 17, 14, 0.9);
+  backdrop-filter: saturate(1.3) blur(18px);
+  -webkit-backdrop-filter: saturate(1.3) blur(18px);
+  border-bottom: 1px solid rgba(246, 241, 229, 0.12);
+  box-shadow: 0 20px 40px -28px rgba(8, 16, 14, 0.75);
   display: flex;
   align-items: center;
   gap: var(--space-4);
   position: sticky;
   top: 0;
   z-index: 100;
+  color: var(--night-text);
+}
+
+.detail-header::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 138, 92, 0.9) 18%,
+    rgba(247, 185, 85, 0.75) 46%,
+    rgba(53, 214, 164, 0.8) 74%,
+    transparent
+  );
+  pointer-events: none;
 }
 
 .detail-back-button {
@@ -976,7 +1038,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
   padding: 0.375rem 0;
   border: 0;
   background: none;
-  color: var(--text-secondary);
+  color: rgba(246, 241, 229, 0.78);
   font-family: var(--font-serif);
   font-size: 0.9375rem;
   font-weight: 500;
@@ -988,7 +1050,7 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 .detail-back-button:hover {
-  color: var(--primary);
+  color: #fff;
   transform: translateX(-2px);
 }
 
@@ -998,11 +1060,11 @@ input[type='range']:focus-visible::-moz-range-thumb {
   gap: var(--space-2);
   font-family: var(--font-serif);
   font-size: 0.875rem;
-  color: var(--text-muted);
+  color: rgba(246, 241, 229, 0.48);
 }
 
 .breadcrumb a {
-  color: var(--text-secondary);
+  color: rgba(246, 241, 229, 0.78);
   text-decoration: none;
   border-bottom: 1px solid transparent;
   transition:
@@ -1011,20 +1073,68 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 .breadcrumb a:hover {
-  color: var(--primary);
+  color: var(--ember-soft);
   border-bottom-color: currentColor;
 }
 
 .breadcrumb-separator {
-  color: var(--text-placeholder);
+  color: rgba(246, 241, 229, 0.3);
 }
 
 .detail-title {
   font-size: 1.25rem;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--text-primary);
+  color: #fff;
   margin-left: auto;
+}
+
+.detail-header .detail-quick-nav a {
+  color: rgba(246, 241, 229, 0.76);
+  border: 1px solid transparent;
+}
+
+.detail-header .detail-quick-nav a:hover {
+  border-color: rgba(246, 241, 229, 0.2);
+  background: rgba(246, 241, 229, 0.1);
+  color: #fff;
+}
+
+.detail-header .quick-search-button {
+  border-color: rgba(246, 241, 229, 0.2);
+  background: rgba(246, 241, 229, 0.08);
+  color: rgba(246, 241, 229, 0.8);
+  box-shadow: none;
+}
+
+.detail-header .quick-search-button:hover {
+  border-color: rgba(255, 138, 92, 0.65);
+  background: rgba(255, 106, 61, 0.18);
+  color: #fff;
+  box-shadow: none;
+}
+
+.detail-header .quick-search-button kbd {
+  border-color: rgba(246, 241, 229, 0.22);
+  background: rgba(246, 241, 229, 0.1);
+  color: rgba(246, 241, 229, 0.8);
+}
+
+/* 题库与管理后台的页头位于有留白的窄容器里，做成一枚悬浮的墨玉导航牌 */
+.practice-page > .detail-header,
+.admin-page > .detail-header {
+  top: 12px;
+  border: 1px solid rgba(246, 241, 229, 0.14);
+  border-radius: 18px;
+  box-shadow: 0 24px 48px -28px rgba(8, 16, 14, 0.85);
+}
+
+.practice-page > .detail-header::after,
+.admin-page > .detail-header::after {
+  right: 18px;
+  bottom: 0;
+  left: 18px;
+  border-radius: var(--radius-pill);
 }
 
 @media (max-width: 640px) {

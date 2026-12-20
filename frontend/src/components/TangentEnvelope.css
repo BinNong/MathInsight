@@ -235,8 +235,19 @@
     padding: var(--space-3) var(--space-4);
   }
 
+  .envelope-tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .envelope-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
   .envelope-tab {
-    padding: 0.5rem 0.25rem;
+    flex: 0 0 auto;
+    padding: 0.5rem 0.7rem;
     font-size: 0.75rem;
+    white-space: nowrap;
   }
 }

@@ -9,11 +9,14 @@
   align-items: center;
   gap: 8px;
   padding: 5px 8px 5px 6px;
-  border: 1px solid var(--border);
+  border: 1px solid rgba(255, 253, 247, 0.85);
   border-radius: var(--radius-pill);
-  background: rgba(251, 250, 245, 0.94);
-  box-shadow: 0 4px 14px rgba(28, 26, 23, 0.08);
-  backdrop-filter: blur(8px);
+  background: rgba(255, 253, 247, 0.94);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.6) inset,
+    0 10px 26px -12px rgba(8, 16, 14, 0.5);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .user-badge-seal {
@@ -22,11 +25,12 @@
   height: 28px;
   place-items: center;
   border-radius: 50%;
-  background: var(--primary);
-  color: #f7f0e2;
+  background: var(--grad-hot);
+  color: #fff8ec;
   font-family: var(--font-serif);
   font-size: 0.95rem;
   font-weight: 700;
+  box-shadow: 0 4px 12px -4px rgba(255, 90, 54, 0.75);
 }
 
 .user-badge-name {

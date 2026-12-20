@@ -321,3 +321,171 @@
     font-size: 1.625rem;
   }
 }
+
+/* =====================================================
+   Auth · 墨夜星图（视觉升级）
+   左页切线图在极光中浮现，右页表单仍是一张温润纸卡
+   ===================================================== */
+
+.auth-page {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(58% 78% at 12% 6%, rgba(255, 106, 61, 0.3), transparent 62%),
+    radial-gradient(46% 62% at 92% 92%, rgba(53, 214, 164, 0.21), transparent 62%),
+    radial-gradient(40% 50% at 82% 8%, rgba(90, 167, 255, 0.15), transparent 64%),
+    linear-gradient(158deg, #0f1c17 0%, #080f0d 55%, #050908 100%);
+  color: var(--chalk);
+}
+
+.auth-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(246, 241, 229, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(246, 241, 229, 0.06) 1px, transparent 1px);
+  background-size: 52px 52px;
+  -webkit-mask-image: radial-gradient(ellipse 86% 82% at 42% 46%, #000 10%, transparent 78%);
+  mask-image: radial-gradient(ellipse 86% 82% at 42% 46%, #000 10%, transparent 78%);
+  pointer-events: none;
+}
+
+.auth-main {
+  position: relative;
+  z-index: 1;
+}
+
+.auth-figure-drawing {
+  position: relative;
+  max-width: 600px;
+}
+
+.auth-figure-drawing::before {
+  content: '';
+  position: absolute;
+  inset: 8% 10%;
+  z-index: -1;
+  background: radial-gradient(closest-side, rgba(255, 106, 61, 0.32), transparent 70%);
+  filter: blur(38px);
+}
+
+.auth-figure .envelope--ambient {
+  --env-grid: rgba(246, 241, 229, 0.06);
+  --env-axis: rgba(246, 241, 229, 0.2);
+  --env-line: rgba(255, 183, 140, 0.34);
+  --env-trace: #ff7a52;
+  --env-pen: #fff6e9;
+  filter: drop-shadow(0 0 18px rgba(255, 106, 61, 0.35));
+}
+
+.auth-figure .auth-eyebrow {
+  color: var(--gold);
+  font-family: var(--font-sans);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+}
+
+.auth-figure .auth-eyebrow > span {
+  background: linear-gradient(90deg, var(--ember-soft), transparent);
+}
+
+.auth-figure-copy h2 {
+  color: #fbf6ea;
+  font-size: clamp(1.7rem, 3vw, 2.5rem);
+  line-height: 1.42;
+  letter-spacing: 0.01em;
+  text-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+
+.auth-figure-note {
+  color: rgba(246, 241, 229, 0.52);
+}
+
+.auth-brand {
+  color: #fbf6ea;
+  font-size: 1.3rem;
+  letter-spacing: 0.02em;
+}
+
+.auth-brand-mark {
+  border-radius: 12px;
+  background: var(--grad-hot);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 12px 28px -8px rgba(255, 90, 54, 0.78);
+}
+
+.auth-card {
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 26px;
+  box-shadow:
+    0 44px 90px -34px rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 0 90px -36px rgba(255, 106, 61, 0.55);
+}
+
+.auth-card .auth-title {
+  font-size: 2.15rem;
+  letter-spacing: -0.01em;
+}
+
+.auth-field input {
+  height: 46px;
+  border-radius: 12px;
+}
+
+.auth-submit {
+  height: 52px;
+  border: 0;
+  background: var(--grad-hot);
+  letter-spacing: 0.1em;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 16px 34px -14px rgba(255, 90, 54, 0.72);
+}
+
+.auth-submit:hover:not(:disabled) {
+  border-color: transparent;
+  background: linear-gradient(120deg, #ff835a, #ea5335 48%, #b23f2f 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 20px 40px -14px rgba(255, 90, 54, 0.85);
+  transform: translateY(-2px);
+}
+
+.auth-switch {
+  border-top-color: rgba(138, 130, 113, 0.28);
+}
+
+.auth-footer-note {
+  color: rgba(246, 241, 229, 0.5);
+}
+
+.auth-footer-note em {
+  color: rgba(246, 241, 229, 0.8);
+}
+
+@media (max-width: 900px) {
+  .auth-main {
+    padding-top: 36px;
+    padding-bottom: 36px;
+  }
+
+  .auth-figure-drawing {
+    max-width: 280px;
+  }
+}
+
+@media (max-width: 640px) {
+  .auth-figure-drawing {
+    max-width: 170px;
+    margin-top: 4px;
+  }
+
+  .auth-card {
+    padding: 26px 20px 22px;
+    border-radius: 22px;
+  }
+}

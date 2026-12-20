@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type Ref,
+} from 'react'
 import { Link, useNavigationType } from 'react-router-dom'
 import {
   getModulesForSubject,
@@ -43,6 +51,25 @@ const MODULE_FILTERS: readonly { id: ModuleFilter; label: string }[] = [
 ]
 
 const HOME_VIEW_KEY = 'mathinsight-home-view'
+
+/** 首屏底部的概念走马灯：把整座数学世界一眼铺开 */
+const HERO_MARQUEE = [
+  'ε–δ 极限',
+  '导数与切线',
+  '泰勒级数',
+  '黎曼积分',
+  '矩阵变换',
+  '特征值与特征向量',
+  '概率分布',
+  '中心极限定理',
+  '向量场与线积分',
+  '格林公式',
+  '高斯散度定理',
+  '2D 数学小镇',
+  '3D 数学群岛',
+  'AI 解题助手',
+  '知识图谱',
+] as const
 
 interface HomeViewSnapshot {
   query: string
@@ -502,7 +529,21 @@ function TodaySection({ weak, latestModule, dueCount, hasAnswered }: TodaySectio
 
 function Home() {
   const rootRef = useScrollReveal()
+  const stageRef = useRef<HTMLElement>(null)
   const navigationType = useNavigationType()
+
+  // 指针聚光：让首屏的极光跟着鼠标轻微游走（触屏与“减少动态效果”下保持静止）
+  const handleStagePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const stage = stageRef.current
+    if (!stage || event.pointerType === 'touch') return
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const rect = stage.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return
+    const x = ((event.clientX - rect.left) / rect.width) * 100
+    const y = ((event.clientY - rect.top) / rect.height) * 100
+    stage.style.setProperty('--spot-x', `${x.toFixed(1)}%`)
+    stage.style.setProperty('--spot-y', `${y.toFixed(1)}%`)
+  }
   // 仅当通过浏览器 / 页面「返回上一步」（POP）回到首页时，恢复离开前的筛选与滚动位置
   const restoreRef = useRef<HomeViewSnapshot | null>(
     navigationType === 'POP' ? readHomeView() : null
@@ -615,82 +656,117 @@ function Home() {
 
   return (
     <div className="home-container" id="home-top" ref={rootRef}>
-      <div className="home-content">
-        <nav className="home-topbar" aria-label="首页导航">
-          <Link to="/" className="home-brand" aria-label="MathInsight 首页">
-            <span className="home-brand-mark" aria-hidden="true">
-              ƒ
+      <section className="home-stage" ref={stageRef} onPointerMove={handleStagePointerMove}>
+        <div className="home-stage-backdrop" aria-hidden="true">
+          <span className="home-stage-orb home-stage-orb--ember" />
+          <span className="home-stage-orb home-stage-orb--jade" />
+          <span className="home-stage-orb home-stage-orb--azure" />
+          <span className="home-stage-grid" />
+          <span className="home-stage-spot" />
+          <span className="home-stage-glyph home-stage-glyph--a">∫</span>
+          <span className="home-stage-glyph home-stage-glyph--b">∑</span>
+          <span className="home-stage-glyph home-stage-glyph--c">lim</span>
+        </div>
+
+        <div className="home-content home-stage-inner">
+          <nav className="home-topbar" aria-label="首页导航">
+            <Link to="/" className="home-brand" aria-label="MathInsight 首页">
+              <span className="home-brand-mark" aria-hidden="true">
+                ƒ
+              </span>
+              <span>MathInsight</span>
+            </Link>
+            <div className="home-nav-links">
+              <a href="#subjects">学科路径</a>
+              <a href="#learning-modules">全部模块</a>
+              <Link to="/hotspots">数说热点</Link>
+            </div>
+            <button
+              type="button"
+              className="quick-search-button home-search-button"
+              onClick={openPalette}
+            >
+              <SearchIcon />
+              <span>搜索模块</span>
+              <kbd>⌘K</kbd>
+            </button>
+            <span className="home-local-label">
+              <span aria-hidden="true" /> 学习进度已云端同步
             </span>
-            <span>MathInsight</span>
-          </Link>
-          <div className="home-nav-links">
-            <a href="#subjects">学科路径</a>
-            <a href="#learning-modules">全部模块</a>
-            <Link to="/hotspots">数说热点</Link>
-          </div>
-          <button
-            type="button"
-            className="quick-search-button home-search-button"
-            onClick={openPalette}
-          >
-            <SearchIcon />
-            <span>搜索模块</span>
-            <kbd>⌘K</kbd>
-          </button>
-          <span className="home-local-label">
-            <span aria-hidden="true" /> 学习进度已云端同步
-          </span>
-        </nav>
+          </nav>
 
-        <header className="home-header">
-          <div className="home-hero-copy">
-            <p className="home-eyebrow">
-              <span aria-hidden="true" /> INTERACTIVE MATHEMATICS
-            </p>
-            <h1 className="home-title">MathInsight</h1>
-            <p className="home-subtitle">高等数学智能教学助手</p>
-            <p className="home-motto">
-              从一次拖动、一个参数开始，让抽象的公式成为眼前可探索的数学世界。
-            </p>
-            <div className="home-hero-actions">
-              {dueCount > 0 ? (
-                <Link to="/practice?mode=review" className="home-primary-action">
-                  开始今日复习（{dueCount}） <span aria-hidden="true">→</span>
+          <header className="home-header">
+            <div className="home-hero-copy">
+              <p className="home-eyebrow">
+                <span className="home-eyebrow-dot" aria-hidden="true" />
+                INTERACTIVE MATHEMATICS
+                <em>交互数学实验室</em>
+              </p>
+              <h1 className="home-title">
+                Math<span className="home-title-accent">Insight</span>
+              </h1>
+              <p className="home-subtitle">高等数学智能教学助手</p>
+              <p className="home-motto">
+                从一次拖动、一个参数开始，让抽象的公式成为眼前可探索的数学世界。
+              </p>
+              <div className="home-hero-actions">
+                {dueCount > 0 ? (
+                  <Link to="/practice?mode=review" className="home-primary-action">
+                    开始今日复习（{dueCount}） <span aria-hidden="true">→</span>
+                  </Link>
+                ) : (
+                  <a href="#learning-modules" className="home-primary-action">
+                    开始探索 <span aria-hidden="true">→</span>
+                  </a>
+                )}
+                {latestModule ? (
+                  <a href="#continue-learning" className="home-secondary-action">
+                    继续最近学习
+                  </a>
+                ) : (
+                  <Link to="/subject/calculus" className="home-secondary-action">
+                    从微积分开始
+                  </Link>
+                )}
+                <Link
+                  to="/hotspots"
+                  className="home-secondary-action"
+                  title="数说热点 · 新闻里的数学"
+                >
+                  数说热点 <span aria-hidden="true">↗</span>
                 </Link>
-              ) : (
-                <a href="#learning-modules" className="home-primary-action">
-                  开始探索 <span aria-hidden="true">→</span>
-                </a>
-              )}
-              {latestModule ? (
-                <a href="#continue-learning" className="home-secondary-action">
-                  继续最近学习
-                </a>
-              ) : (
-                <Link to="/subject/calculus" className="home-secondary-action">
-                  从微积分开始
-                </Link>
-              )}
-              <Link
-                to="/hotspots"
-                className="home-secondary-action"
-                title="数说热点 · 新闻里的数学"
-              >
-                数说热点 <span aria-hidden="true">↗</span>
-              </Link>
+              </div>
+              <div className="home-hero-note">
+                <span>{experimentCount} 个交互实验</span>
+                <span aria-hidden="true">·</span>
+                <span>云端同步学习进度，随时继续</span>
+              </div>
             </div>
-            <div className="home-hero-note">
-              <span>{experimentCount} 个交互实验</span>
-              <span aria-hidden="true">·</span>
-              <span>云端同步学习进度，随时继续</span>
+
+            <div className="home-hero-figure">
+              <span className="home-figure-chip home-figure-chip--top" aria-hidden="true">
+                LIVE · 实时演算
+              </span>
+              <div className="home-hero-figure-frame">
+                <TangentEnvelope />
+              </div>
+              <span className="home-figure-chip home-figure-chip--bottom" aria-hidden="true">
+                切线族 → 包络线
+              </span>
+            </div>
+          </header>
+
+          <div className="home-marquee" aria-hidden="true">
+            <div className="home-marquee-track">
+              {[...HERO_MARQUEE, ...HERO_MARQUEE].map((item, index) => (
+                <span key={`${item}-${index}`}>{item}</span>
+              ))}
             </div>
           </div>
+        </div>
+      </section>
 
-          <div className="home-hero-figure">
-            <TangentEnvelope />
-          </div>
-        </header>
-
+      <div className="home-content home-body">
         <TodaySection
           weak={weak}
           latestModule={latestModule}
