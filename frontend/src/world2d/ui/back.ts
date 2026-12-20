@@ -7,8 +7,9 @@
  */
 import { useEffect, useRef } from 'react'
 
-/** 层级优先级：数字大的先退（浮层 → 手札 → 答题 → 修炼 → 对话） */
+/** 层级优先级：数字大的先退（浮层 → 手札 → 答题 → 修炼 → 对话 → 室内场景） */
 export const BACK_PRIORITY = {
+  scene: 5,
   dialog: 10,
   training: 20,
   quiz: 30,

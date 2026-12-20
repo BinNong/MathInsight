@@ -385,8 +385,9 @@ export const LEARNING_MODULES: readonly LearningModule[] = [
     name: '3D 数学世界',
     subject: 'general',
     category: 'world',
-    description: '第一人称漫游数学宇宙群岛，让数学成为可以行走的风景。',
-    keywords: ['数学世界', '3D', '三维', '漫游', '数学宇宙', 'world'],
+    description:
+      '第一人称漫游 3D 数学群岛：攀登梯度山脉、切换矩阵之门、看骰子雨堆成直方图，再经传送门进入 7 个交互实验室。',
+    keywords: ['数学世界', '3D', '三维', '漫游', '数学宇宙', '梯度', '矩阵', '概率', 'world'],
     icon: '3D',
   },
   {

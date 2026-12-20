@@ -3,7 +3,7 @@
  * 全部在世界空间（源像素）绘制。
  */
 import type { WorldData } from '../data/world'
-import { TILE } from './ground'
+import { TILE_SRC } from './ground'
 
 interface Spark {
   /** 相对锚点的偏移相位 */
@@ -28,8 +28,8 @@ export class Particles {
   constructor(world: WorldData) {
     for (const p of world.portals) {
       this.emitters.push({
-        x: (p.tx + 0.5) * TILE,
-        y: (p.ty + 0.5) * TILE,
+        x: (p.tx + 0.5) * TILE_SRC,
+        y: (p.ty + 0.5) * TILE_SRC,
         color: p.color,
         kind: 'portal',
         sparks: Array.from({ length: 10 }, (_, i) => ({ seed: i / 10 })),
@@ -38,15 +38,15 @@ export class Particles {
     for (const o of world.objects) {
       if (o.img === 'bonfire') {
         this.emitters.push({
-          x: o.bx * TILE,
-          y: o.by * TILE - 30, // 火苗中部（合成图 48 高，火焰在上半）
+          x: o.bx * TILE_SRC,
+          y: o.by * TILE_SRC - 10, // 火苗中部（合成图 16 高，火焰在上半）
           color: '#fdba74',
           kind: 'ember',
           sparks: Array.from({ length: 8 }, (_, i) => ({ seed: i / 8 })),
         })
       }
       if (o.img === 'alchemy') {
-        this.symbolAnchor = { x: o.bx * TILE, y: (o.by - 4.6) * TILE }
+        this.symbolAnchor = { x: o.bx * TILE_SRC, y: (o.by - 4.6) * TILE_SRC }
       }
     }
   }
@@ -99,10 +99,16 @@ export class Particles {
   }
 
   /** 数学符号：屏幕空间绘制（文字走屏幕坐标更清晰） */
-  drawSymbolsScreen(ctx: CanvasRenderingContext2D, camX: number, camY: number, t: number) {
+  drawSymbolsScreen(
+    ctx: CanvasRenderingContext2D,
+    camX: number,
+    camY: number,
+    t: number,
+    scale: number
+  ) {
     if (!this.symbolAnchor) return
-    const ax = (this.symbolAnchor.x - camX) * 3
-    const ay = (this.symbolAnchor.y - camY) * 3
+    const ax = (this.symbolAnchor.x - camX) * scale
+    const ay = (this.symbolAnchor.y - camY) * scale
     ctx.font = '600 22px Georgia, serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'

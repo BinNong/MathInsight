@@ -12,6 +12,13 @@ export interface OverlayTarget {
  */
 export type WorldFrame = { kind: 'dialog' } | { kind: 'overlay'; target: OverlayTarget }
 
+/** 一键前往目的地：世界坐标 x/z 与水平朝向 yaw（0 = 朝北） */
+export interface TeleportTarget {
+  x: number
+  z: number
+  yaw?: number
+}
+
 interface WorldState {
   started: boolean
   /** 当前渲染的浮层（栈顶为 overlay 时非空） */
@@ -22,8 +29,12 @@ interface WorldState {
   navStack: WorldFrame[]
   /** 数灵对话当前行号（跨浮层往返保留） */
   dialogIndex: number
+  /** 待执行的传送请求（开场选目的地 / 群岛导航），由 Player 消费 */
+  teleportRequest: TeleportTarget | null
   prompt: string | null
   objective: string
+  /** 控制方式提示（鼠标锁定不可用时展示在目标下方，不覆盖关卡目标） */
+  controlHint: string | null
   goalReached: boolean
   lockControls: (() => void) | null
   setStarted: (v: boolean) => void
@@ -33,7 +44,10 @@ interface WorldState {
   setDialogIndex: (i: number) => void
   /** 返回上一步：弹出栈顶一层 */
   back: () => void
+  requestTeleport: (target: TeleportTarget) => void
+  consumeTeleport: () => TeleportTarget | null
   setPrompt: (p: string | null) => void
+  setControlHint: (h: string | null) => void
   setObjective: (o: string) => void
   setGoalReached: (v: boolean) => void
   setLockControls: (fn: (() => void) | null) => void
@@ -47,13 +61,15 @@ function syncLayers(stack: WorldFrame[]): { overlay: OverlayTarget | null; dialo
   return { overlay: null, dialogOpen: true }
 }
 
-export const useWorldStore = create<WorldState>((set) => ({
+export const useWorldStore = create<WorldState>((set, get) => ({
   started: false,
   overlay: null,
   dialogOpen: false,
   navStack: [],
   dialogIndex: 0,
+  teleportRequest: null,
   prompt: null,
+  controlHint: null,
   objective: '探索群岛：穿过光桥，前往东方的梯度山脉',
   goalReached: false,
   lockControls: null,
@@ -87,7 +103,14 @@ export const useWorldStore = create<WorldState>((set) => ({
       const stack: WorldFrame[] = s.navStack.slice(0, -1)
       return { navStack: stack, ...syncLayers(stack) }
     }),
+  requestTeleport: (target) => set({ teleportRequest: target }),
+  consumeTeleport: () => {
+    const target = get().teleportRequest
+    if (target) set({ teleportRequest: null })
+    return target
+  },
   setPrompt: (p) => set({ prompt: p }),
+  setControlHint: (h) => set({ controlHint: h }),
   setObjective: (o) => set({ objective: o }),
   setGoalReached: (v) => set({ goalReached: v }),
   setLockControls: (fn) => set({ lockControls: fn }),

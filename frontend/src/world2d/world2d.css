@@ -160,6 +160,13 @@
     right: 0.6rem;
     bottom: auto;
   }
+
+  /* 开场屏：链接移到左上角，避免压住标题卡片 */
+  .world2d-home-link.is-intro {
+    top: 0.85rem;
+    left: 0.75rem;
+    right: auto;
+  }
 }
 
 @media (max-width: 480px) {

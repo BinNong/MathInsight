@@ -145,7 +145,7 @@ export default function PracticePage() {
 
   return (
     <div className="practice-page">
-      <PageHeader backTo="/knowledge-map" backLabel="返回知识地图" title="题库练习" />
+      <PageHeader backTo="/" backLabel="返回学习工作台" title="题库练习" />
 
       <p className="practice-lead">
         {totalQuestions}{' '}

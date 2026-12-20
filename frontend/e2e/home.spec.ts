@@ -58,4 +58,29 @@ test.describe('首页', () => {
     await expect(today.locator('.today-card')).toHaveCount(3)
     await expect(today.locator('.today-card').first()).toHaveAttribute('href', /\/practice/)
   })
+
+  test('从首页进入模块后可直接返回上一步并恢复筛选', async ({ page }) => {
+    await page.goto('/mathinsight/')
+    await page.getByLabel('搜索学习模块').fill('矩阵')
+    const card = page.locator('[data-module-id="matrix"] .learning-module-link')
+    await card.scrollIntoViewIfNeeded()
+    await card.click()
+    await expect(page).toHaveURL(/\/matrix$/)
+
+    const back = page.locator('.detail-back-button')
+    await expect(back).toHaveText('← 返回上一步')
+    await back.click()
+    await expect(page).toHaveURL(/\/mathinsight\/?(#.*)?$/)
+    await expect(page.getByLabel('搜索学习模块')).toHaveValue('矩阵')
+  })
+
+  test('数说热点页顶部可直接返回学习工作台', async ({ page }) => {
+    await page.goto('/mathinsight/')
+    await page.locator('.home-hero-actions a[href="/mathinsight/hotspots"]').click()
+    await expect(page).toHaveURL(/\/hotspots$/)
+    const back = page.locator('.hotspots-page > .hotspot-back')
+    await expect(back).toBeVisible()
+    await back.click()
+    await expect(page).toHaveURL(/\/mathinsight\/?$/)
+  })
 })

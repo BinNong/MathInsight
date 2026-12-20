@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigationType } from 'react-router-dom'
 import {
   getModulesForSubject,
   getModuleById,
@@ -41,6 +41,44 @@ const MODULE_FILTERS: readonly { id: ModuleFilter; label: string }[] = [
   { id: 'tool', label: '学习工具' },
   { id: 'world', label: '数学世界' },
 ]
+
+const HOME_VIEW_KEY = 'mathinsight-home-view'
+
+interface HomeViewSnapshot {
+  query: string
+  filter: ModuleFilter
+  favoritesOnly: boolean
+  scrollY: number
+}
+
+/** 读取离开首页时的筛选条件与滚动位置，用于浏览器「返回上一步」时原样恢复 */
+function readHomeView(): HomeViewSnapshot | null {
+  try {
+    const raw = sessionStorage.getItem(HOME_VIEW_KEY)
+    if (!raw) return null
+    const data = JSON.parse(raw) as Partial<HomeViewSnapshot>
+    const filters = new Set<string>(MODULE_FILTERS.map((item) => item.id))
+    return {
+      query: typeof data.query === 'string' ? data.query : '',
+      filter:
+        typeof data.filter === 'string' && filters.has(data.filter)
+          ? (data.filter as ModuleFilter)
+          : 'all',
+      favoritesOnly: data.favoritesOnly === true,
+      scrollY: typeof data.scrollY === 'number' && Number.isFinite(data.scrollY) ? data.scrollY : 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeHomeView(snapshot: HomeViewSnapshot) {
+  try {
+    sessionStorage.setItem(HOME_VIEW_KEY, JSON.stringify(snapshot))
+  } catch {
+    /* 隐私模式下 sessionStorage 可能不可用，忽略即可 */
+  }
+}
 
 function SearchIcon() {
   return (
@@ -464,9 +502,19 @@ function TodaySection({ weak, latestModule, dueCount, hasAnswered }: TodaySectio
 
 function Home() {
   const rootRef = useScrollReveal()
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<ModuleFilter>('all')
-  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const navigationType = useNavigationType()
+  // 仅当通过浏览器 / 页面「返回上一步」（POP）回到首页时，恢复离开前的筛选与滚动位置
+  const restoreRef = useRef<HomeViewSnapshot | null>(
+    navigationType === 'POP' ? readHomeView() : null
+  )
+  const [query, setQuery] = useState(() => restoreRef.current?.query ?? '')
+  const [filter, setFilter] = useState<ModuleFilter>(() => restoreRef.current?.filter ?? 'all')
+  const [favoritesOnly, setFavoritesOnly] = useState(
+    () => restoreRef.current?.favoritesOnly ?? false
+  )
+  const scrollYRef = useRef(restoreRef.current?.scrollY ?? 0)
+  const viewStateRef = useRef({ query, filter, favoritesOnly })
+  viewStateRef.current = { query, filter, favoritesOnly }
   const { recent, favorites, toggleFavorite, clearProgress } = useLearningProgress()
   const openPalette = usePaletteStore((state) => state.open)
   const masteryTopics = useMasteryTopics()
@@ -481,6 +529,40 @@ function Home() {
     [masteryTopics]
   )
   const experimentCount = LEARNING_MODULES.filter((m) => m.category === 'experiment').length
+
+  // 离开首页时记住筛选与滚动位置；返回时由下方 effect 还原
+  useEffect(() => {
+    writeHomeView({ ...viewStateRef.current, scrollY: scrollYRef.current })
+  }, [query, filter, favoritesOnly])
+
+  useEffect(() => {
+    let raf = 0
+    const persist = () => {
+      raf = 0
+      scrollYRef.current = window.scrollY
+      writeHomeView({ ...viewStateRef.current, scrollY: scrollYRef.current })
+    }
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(persist)
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      if (raf) cancelAnimationFrame(raf)
+    }
+  }, [])
+
+  useEffect(() => {
+    const snapshot = restoreRef.current
+    if (navigationType !== 'POP' || !snapshot) return
+    restoreRef.current = null
+    // 等 RouteEffects 的回到顶部先执行，再把位置还原到离开时的滚动处
+    const id = requestAnimationFrame(() => {
+      window.scrollTo({ top: snapshot.scrollY, left: 0, behavior: 'auto' })
+      scrollYRef.current = snapshot.scrollY
+    })
+    return () => cancelAnimationFrame(id)
+  }, [navigationType])
 
   const favoriteSet = useMemo(() => new Set(favorites), [favorites])
   const recentSet = useMemo(() => new Set(recent.map((entry) => entry.id)), [recent])

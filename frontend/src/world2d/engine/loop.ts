@@ -1,6 +1,6 @@
 /**
  * 2D 世界主循环：输入、移动碰撞、相机、y 排序渲染、交互检测、战斗集成、室内外场景切换。
- * 世界空间 = 源像素（1 瓦片 = 16 世界像素），屏幕按 SCALE 放大。
+ * 世界空间 = 源像素（1 瓦片 = 16 世界像素），屏幕按自适应 viewScale 放大。
  */
 import { getWorld, type DoorDef, type WorldData, type WorldObject } from '../data/world'
 import { getInterior } from '../data/interiors'
@@ -8,7 +8,7 @@ import { getDungeon } from '../data/dungeon'
 import { HALLS, type HallId } from '../data/questions'
 import { useWorld2DStore, useMasteryStore, type GuideTarget, type InteractButton } from '../store'
 import { useEasyStore } from '../settings'
-import { TILE_SRC, SCALE, prerenderGround, drawWaterRipples } from './ground'
+import { TILE_SRC, prerenderGround, drawWaterRipples, buildMinimap } from './ground'
 import { loadAssets } from './assets'
 import {
   heroFrame,
@@ -42,6 +42,8 @@ export interface GameHandle {
   fillMp: () => void
   /** 调试/测试：当前场景 */
   scene: () => string
+  /** 调试/测试：当前缩放与可见瓦片范围 */
+  viewInfo: () => { scale: number; cols: number; rows: number }
   /** 调试/测试：玩家当前坐标（瓦片） */
   playerPos: () => { x: number; y: number }
   /** 调试/测试：自动寻路目标与目标点 */
@@ -89,6 +91,8 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
   let world: WorldData = getWorld()
   let groundCanvas = prerenderGround(assets, world)
   let particles = new Particles(world)
+  let minimap = buildMinimap(world)
+  useWorld2DStore.getState().setScene('outdoor')
 
   const isSolid = (tx: number, ty: number) => {
     if (tx < 0 || ty < 0 || tx >= world.width || ty >= world.height) return true
@@ -195,6 +199,7 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
       target === 'outdoor' ? getWorld() : target === 'dungeon' ? getDungeon() : getInterior(target)
     groundCanvas = prerenderGround(assets, world)
     particles = new Particles(world)
+    minimap = buildMinimap(world)
     combat.setWorld(world, target !== 'dungeon')
     // 回到该场景时站在「进来时的门口」；没有记录（首次进入）才用出生点
     const back = entryPos[target]
@@ -206,6 +211,7 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     autoTarget = null
     autoPath = []
     if (target !== 'outdoor' && target !== 'dungeon') visitedHalls.add(target)
+    s.setScene(target)
     snapCam = true
     s.setObjective(
       target === 'outdoor'
@@ -267,8 +273,8 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     if (e.button !== 0 || !canMove()) return
     // 左键点地面 = 角色自动走过去（键盘移动照旧）
     const rect = canvas.getBoundingClientRect()
-    const sx = (e.clientX - rect.left) / SCALE + cam.x
-    const sy = (e.clientY - rect.top) / SCALE + cam.y
+    const sx = (e.clientX - rect.left) / viewScale + cam.x
+    const sy = (e.clientY - rect.top) / viewScale + cam.y
     startWalkTo(sx / TILE_SRC, sy / TILE_SRC, false)
   }
   const onContextMenu = (e: Event) => {
@@ -284,11 +290,20 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
   window.addEventListener('contextmenu', onContextMenu)
   window.addEventListener('mathinsight:leave-hall', onLeaveHall)
 
-  // ---- 画布尺寸 ----
+  // ---- 画布尺寸与自适应缩放 ----
+  // 桌面端目标看到约 36×22 格、窄屏约 14 格宽：地图更开阔，树冠也不会再遮住整屏
+  let viewScale = 2.5
   const resize = () => {
-    canvas.width = canvas.clientWidth
-    canvas.height = canvas.clientHeight
+    const cw = Math.max(1, canvas.clientWidth)
+    const ch = Math.max(1, canvas.clientHeight)
+    canvas.width = cw
+    canvas.height = ch
     ctx.imageSmoothingEnabled = false
+    const targetCols = cw < 700 ? 14 : 36
+    const targetRows = ch < 520 ? 13 : 22
+    const raw = Math.min(cw / (TILE_SRC * targetCols), ch / (TILE_SRC * targetRows))
+    viewScale = Math.round(Math.min(2.75, Math.max(1.5, raw)) * 4) / 4
+    snapCam = true
   }
   resize()
   window.addEventListener('resize', resize)
@@ -666,8 +681,8 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     trial.update(dt, active && scene === 'dungeon' && player.state !== 'death')
 
     // 相机平滑跟随 + 边界钳制（源像素）；切场景时立即到位
-    const vw = canvas.width / SCALE
-    const vh = canvas.height / SCALE
+    const vw = canvas.width / viewScale
+    const vh = canvas.height / viewScale
     const mapPxW = world.width * TILE_SRC
     const mapPxH = world.height * TILE_SRC
     const targetX =
@@ -734,10 +749,30 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     ctx.fill()
   }
 
+  const isTree = (o: WorldObject) => o.img === 'trees1' || o.img === 'trees2' || o.img === 'trees3'
+
+  /** 树冠是否正挡住玩家：玩家位于树冠宽度内、且树排在玩家前面（树根 y 更大） */
+  const treeFadesPlayer = (o: WorldObject, f: { sw: number; sh: number }) => {
+    if (!isTree(o)) return false
+    const px = player.x * TILE_SRC
+    const py = player.y * TILE_SRC
+    const wx = o.bx * TILE_SRC
+    const wy = o.by * TILE_SRC
+    if (py >= wy) return false
+    const halfW = f.sw * 0.44
+    return px >= wx - halfW && px <= wx + halfW && py >= wy - f.sh * 0.96 && py <= wy + 4
+  }
+
   const drawObject = (o: WorldObject, t: number) => {
     const f = objectFrame(o, t)
     const wx = o.bx * TILE_SRC
     const wy = o.by * TILE_SRC
+    // 树冠挡住玩家时淡出，保证树下始终能看清自己与周围
+    const fade = treeFadesPlayer(o, f)
+    if (fade) {
+      ctx.save()
+      ctx.globalAlpha = 0.32
+    }
     // 阴影：大树与建筑更宽
     const rw = Math.min(f.sw * 0.32, 40)
     if (f.sw >= 24) drawShadow(wx, wy - 1, rw, f.sw > 90 ? 0.22 : 0.16)
@@ -752,6 +787,7 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     } else {
       ctx.drawImage(f.img, f.sx, f.sy, f.sw, f.sh, Math.round(dx), Math.round(dy), f.sw, f.sh)
     }
+    if (fade) ctx.restore()
   }
 
   const drawPortalRing = (p: WorldData['portals'][number], t: number) => {
@@ -806,13 +842,68 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     laibunizi: '#fcd34d',
   }
 
+  /** 小地图（屏幕空间）：弥补视野范围，同时标出敌人 / 传送门 / 门 / NPC 方位 */
+  const drawMinimap = (screenW: number) => {
+    const compact = screenW < 700
+    const mmW = compact ? 104 : 150
+    const mmH = Math.round(((mmW - 8) * world.height) / world.width) + 8
+    const mmX = compact ? screenW - mmW - 10 : 20
+    const mmY = compact ? 250 : 122
+    ctx.save()
+    ctx.fillStyle = 'rgba(10, 7, 24, 0.78)'
+    ctx.strokeStyle = 'rgba(148, 163, 253, 0.35)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.roundRect(mmX, mmY, mmW, mmH, 10)
+    ctx.fill()
+    ctx.stroke()
+    const ix = mmX + 4
+    const iy = mmY + 4
+    const iw = mmW - 8
+    const ih = mmH - 8
+    ctx.drawImage(minimap, ix, iy, iw, ih)
+    const toX = (tx: number) => ix + (tx / world.width) * iw
+    const toY = (ty: number) => iy + (ty / world.height) * ih
+    for (const p of world.portals) {
+      ctx.fillStyle = p.color
+      ctx.fillRect(toX(p.tx + 0.5) - 1.5, toY(p.ty + 0.5) - 1.5, 3, 3)
+    }
+    for (const d of world.doors) {
+      ctx.fillStyle = '#fcd34d'
+      ctx.fillRect(toX(d.tx + 0.5) - 1.5, toY(d.ty + 0.5) - 1.5, 3, 3)
+    }
+    for (const n of world.npcs) {
+      if (n.noInteract) continue
+      ctx.fillStyle = '#7dd3fc'
+      ctx.fillRect(toX(n.tx + 0.5) - 1, toY(n.ty + 0.5) - 1, 2, 2)
+    }
+    for (const m of combat.mobRadar()) {
+      ctx.fillStyle = m.chase ? '#f87171' : 'rgba(248, 113, 113, 0.55)'
+      ctx.beginPath()
+      ctx.arc(toX(m.x), toY(m.y), m.chase ? 2.4 : 1.6, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    const px = toX(player.x)
+    const py = toY(player.y)
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.arc(px, py, 2.4, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = '#7dd3fc'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.arc(px, py, 4.6, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
+
   // ---- 渲染 ----
   const render = (t: number) => {
     const vw = canvas.width
     const vh = canvas.height
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, vw, vh)
-    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0)
+    ctx.setTransform(viewScale, 0, 0, viewScale, 0, 0)
     ctx.imageSmoothingEnabled = false
 
     // 震屏
@@ -823,7 +914,7 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
 
     // 地面 + 水面涟漪
     ctx.drawImage(groundCanvas, -Math.round(camX), -Math.round(camY))
-    drawWaterRipples(ctx, world, camX, camY, vw / SCALE, vh / SCALE, t)
+    drawWaterRipples(ctx, world, camX, camY, vw / viewScale, vh / viewScale, t)
 
     // 传送门符文环（贴地）
     for (const p of world.portals) drawPortalRing(p, t)
@@ -884,8 +975,8 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
       const f = objectFrame(o, t)
       const ox = o.bx * TILE_SRC - f.sw / 2
       const oy = o.by * TILE_SRC - f.sh
-      if (ox + f.sw < camX - 32 || ox > camX + vw / SCALE + 32) continue
-      if (oy + f.sh < camY - 32 || oy > camY + vh / SCALE + 32) continue
+      if (ox + f.sw < camX - 32 || ox > camX + vw / viewScale + 32) continue
+      if (oy + f.sh < camY - 32 || oy > camY + vh / viewScale + 32) continue
       items.push({ sortY: (o.by + (o.sortBias ?? 0)) * TILE_SRC, draw: () => drawObject(o, t) })
     }
     world.npcs.forEach((n, i) => {
@@ -958,24 +1049,26 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     // NPC 名牌
     world.npcs.forEach((n) => {
-      const sx = ((n.tx + 0.5) * TILE_SRC - camX) * SCALE
-      const sy = ((n.ty + 0.95) * TILE_SRC - camY) * SCALE - 66
+      const sx = ((n.tx + 0.5) * TILE_SRC - camX) * viewScale
+      const sy = ((n.ty + 0.95) * TILE_SRC - camY) * viewScale - 22 * viewScale
       if (sx < -60 || sx > vw + 60 || sy < -30 || sy > vh + 30) return
       drawNameLabel(n.name, sx, sy, NPC_COLORS[n.id] ?? '#e0e7ff')
     })
     // 室外：修炼馆门牌名（远处可见，方便发现入口）
     if (scene === 'outdoor') {
       world.doors.forEach((d) => {
-        const sx = ((d.tx + 0.5) * TILE_SRC - camX) * SCALE
-        const sy = ((d.ty + 0.3) * TILE_SRC - camY) * SCALE - 26
+        const sx = ((d.tx + 0.5) * TILE_SRC - camX) * viewScale
+        const sy = ((d.ty + 0.3) * TILE_SRC - camY) * viewScale - 9 * viewScale
         if (sx < -80 || sx > vw + 80 || sy < -30 || sy > vh + 30) return
         drawNameLabel(`⚔ ${d.title}`, sx, sy, '#fcd34d')
       })
     }
     // 漂浮数学符号
-    particles.drawSymbolsScreen(ctx, camX, camY, t)
-    // 战斗屏幕特效（符号风暴 / 飘字）
-    combat.drawScreenFx(ctx, camX, camY, SCALE, vw, vh)
+    particles.drawSymbolsScreen(ctx, camX, camY, t, viewScale)
+    // 战斗屏幕特效（符号风暴 / 飘字 / 追击警戒）
+    combat.drawScreenFx(ctx, camX, camY, viewScale, vw, vh)
+    // 室外小地图：全图范围、传送门、敌人与玩家位置
+    if (scene === 'outdoor') drawMinimap(vw)
     // 受击红闪
     if (playerFlash > 0) {
       ctx.fillStyle = `rgba(190, 30, 40, ${Math.min(playerFlash, 0.35) * 0.55})`
@@ -1046,6 +1139,11 @@ export async function startGame(canvas: HTMLCanvasElement): Promise<GameHandle> 
     mobPositions: () => combat.mobPositions(),
     fillMp: () => combat.fillMp(),
     scene: () => scene,
+    viewInfo: () => ({
+      scale: viewScale,
+      cols: canvas.width / viewScale / TILE_SRC,
+      rows: canvas.height / viewScale / TILE_SRC,
+    }),
     playerPos: () => ({ x: player.x, y: player.y }),
     autoTarget: () => (autoTarget ? { x: autoTarget.x, y: autoTarget.y } : null),
     walkTo: (x, y) => {

@@ -36,7 +36,10 @@ test.describe('2D World', () => {
     await page.screenshot({ path: 'test-results/world2d-npc.png' })
 
     // —— 战斗冒烟：传送到怪物旁，普攻 + 技能 + 技能栏 HUD ——
-    const mob = (await page.evaluate(() => window.__world2d.mobPositions()[0])) as { x: number; y: number }
+    const mob = (await page.evaluate(() => window.__world2d.mobPositions()[0])) as {
+      x: number
+      y: number
+    }
     await page.evaluate(([x, y]) => window.__world2d.teleport(x + 1.5, y), [mob.x, mob.y])
     await page.waitForTimeout(800)
     await page.screenshot({ path: 'test-results/world2d-mob.png' })
@@ -126,7 +129,9 @@ test.describe('2D World', () => {
     await expect(page.locator('.world2d-training')).toHaveCount(0)
 
     // —— 掌握度已写入 localStorage ——
-    const mastery = await page.evaluate(() => window.localStorage.getItem('mathinsight-calc-mastery'))
+    const mastery = await page.evaluate(() =>
+      window.localStorage.getItem('mathinsight-calc-mastery')
+    )
     expect(mastery).toBeTruthy()
     expect(mastery).toContain('answered')
 
@@ -147,13 +152,48 @@ test.describe('2D World', () => {
     expect(fatalErrors).toEqual([])
   })
 
+  test('视野自适应扩大，进入修炼馆后可返回上一步', async ({ page }) => {
+    test.setTimeout(60000)
+    const fatalErrors: string[] = []
+    page.on('pageerror', (err) => fatalErrors.push(err.message))
+
+    await page.goto('/mathinsight/world-2d')
+    await page.locator('.world-intro-btn').click()
+    await page.waitForFunction(() => window.__world2d, undefined, { timeout: 15000 })
+
+    // 桌面端应至少看到 34 列 × 20 行瓦片（原来固定 3 倍缩放只有约 30×19）
+    const view = await page.evaluate(() => window.__world2d.viewInfo())
+    expect(view.cols).toBeGreaterThanOrEqual(34)
+    expect(view.rows).toBeGreaterThanOrEqual(20)
+
+    // 进入极限酒馆后，顶部链接先做「返回上一步」回到小镇
+    await page.evaluate(() => window.__world2d.teleport(8.5, 23.6))
+    await page.waitForTimeout(300)
+    await page.keyboard.press('KeyE')
+    await expect.poll(() => page.evaluate(() => window.__world2d.scene())).toBe('limit')
+    const homeLink = page.locator('.world2d-home-link')
+    await expect(homeLink).toHaveText('← 返回上一步')
+    await homeLink.click()
+    await expect.poll(() => page.evaluate(() => window.__world2d.scene())).toBe('outdoor')
+    await expect(homeLink).toHaveText('← 学习工作台')
+    expect(fatalErrors).toEqual([])
+  })
+
   test('applies persisted max HP/MP mastery bonuses', async ({ page }) => {
     // 预置持久化奖励：生命 +30、灵感 +20
     await page.addInitScript(() => {
       window.localStorage.setItem(
         'mathinsight-calc-mastery',
         JSON.stringify({
-          state: { topics: {}, sessions: 0, bestStreak: 0, maxMpBonus: 20, maxHpBonus: 30, mastered: [], adept: [] },
+          state: {
+            topics: {},
+            sessions: 0,
+            bestStreak: 0,
+            maxMpBonus: 20,
+            maxHpBonus: 30,
+            mastered: [],
+            adept: [],
+          },
           version: 0,
         })
       )

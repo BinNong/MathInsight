@@ -61,7 +61,8 @@ export default function MatrixGate() {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'KeyE') return
       const s = useWorldStore.getState()
-      if (!s.started || s.overlay || s.dialogOpen || !document.pointerLockElement) return
+      // 不依赖鼠标锁定：预览 iframe / 触屏等环境下也能切换矩阵
+      if (!s.started || s.overlay || s.dialogOpen) return
       const dist = Math.hypot(playerPosition.x - M.cx, playerPosition.z - M.cz)
       if (dist >= NEAR_DIST) return
       // 从当前动画状态无缝插值到下一个矩阵

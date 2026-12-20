@@ -6,8 +6,6 @@ import { G, type WorldData } from '../data/world'
 import { VEG, type Assets, type Rect } from './assets'
 
 export const TILE_SRC = 16
-export const SCALE = 3
-export const TILE = TILE_SRC * SCALE
 
 // floors.png：环状 blob 布局（5 列 × 5 行，中心镂空），各材质的列偏移（瓦片）
 // N 边 (1..3,0)，S 边 (1..3,4)，W 边 (0,1..3)，E 边 (4,1..3)
@@ -233,10 +231,10 @@ export function drawWaterRipples(
   t: number
 ) {
   const { width: W, height: H, ground } = world
-  const x0 = Math.max(0, Math.floor(camX / TILE) - 1)
-  const y0 = Math.max(0, Math.floor(camY / TILE) - 1)
-  const x1 = Math.min(W - 1, Math.ceil((camX + vw) / TILE) + 1)
-  const y1 = Math.min(H - 1, Math.ceil((camY + vh) / TILE) + 1)
+  const x0 = Math.max(0, Math.floor(camX / TILE_SRC) - 1)
+  const y0 = Math.max(0, Math.floor(camY / TILE_SRC) - 1)
+  const x1 = Math.min(W - 1, Math.ceil((camX + vw) / TILE_SRC) + 1)
+  const y1 = Math.min(H - 1, Math.ceil((camY + vh) / TILE_SRC) + 1)
   ctx.strokeStyle = 'rgba(255,255,255,0.28)'
   ctx.lineWidth = 1.5
   ctx.lineCap = 'round'
@@ -245,14 +243,35 @@ export function drawWaterRipples(
       if (ground[y * W + x] !== G.WATER) continue
       const phase = (x * 0.7 + y * 1.3 + t * 0.9) % 3
       if (phase > 1) continue
-      const sx = x * TILE - camX + ((t * 6 + x * 13) % TILE)
-      const sy = y * TILE - camY + TILE * (0.35 + 0.3 * Math.sin(t * 1.2 + x + y))
+      const sx = x * TILE_SRC - camX + ((t * 6 + x * 13) % TILE_SRC)
+      const sy = y * TILE_SRC - camY + TILE_SRC * (0.35 + 0.3 * Math.sin(t * 1.2 + x + y))
       ctx.globalAlpha = 0.16 + 0.1 * Math.sin(t * 2 + x * 2 + y)
       ctx.beginPath()
       ctx.moveTo(sx, sy)
-      ctx.lineTo(sx + TILE * 0.45, sy)
+      ctx.lineTo(sx + TILE_SRC * 0.45, sy)
       ctx.stroke()
     }
   }
   ctx.globalAlpha = 1
+}
+
+/** 小地图底图：每格 2px 的纯色块，场景切换时预渲染一次，每帧只贴图 */
+export function buildMinimap(world: WorldData, cell = 2): HTMLCanvasElement {
+  const cv = document.createElement('canvas')
+  cv.width = world.width * cell
+  cv.height = world.height * cell
+  const ctx = cv.getContext('2d')!
+  const colors: Record<number, string> = {
+    [G.GRASS]: '#2d5a35',
+    [G.PATH]: '#8a7250',
+    [G.SOIL]: '#8f5d36',
+    [G.WATER]: '#2b5d8f',
+  }
+  for (let y = 0; y < world.height; y++) {
+    for (let x = 0; x < world.width; x++) {
+      ctx.fillStyle = colors[world.ground[y * world.width + x]] ?? '#2d5a35'
+      ctx.fillRect(x * cell, y * cell, cell, cell)
+    }
+  }
+  return cv
 }

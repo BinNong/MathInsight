@@ -1,8 +1,8 @@
 import { Suspense, useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Canvas, useThree } from '@react-three/fiber'
-import { gradientHeight } from './lib/terrain'
 import { useWorldStore } from './store'
+import { WORLD_PORTALS } from './lib/destinations'
 import Player from './components/Player'
 import SkyEnvironment from './components/SkyEnvironment'
 import Effects from './components/Effects'
@@ -58,7 +58,7 @@ export default function WorldPage() {
   const overlay = useWorldStore((s) => s.overlay)
   const dialogOpen = useWorldStore((s) => s.dialogOpen)
   const lockControls = useWorldStore((s) => s.lockControls)
-  // 只有在最外层（世界）时才允许直接回首页
+  // 只有在最外层（世界）时才允许直接回首页；浮层 / 对话打开时先退回上一层
   const canGoHome = !overlay && !dialogOpen
   const [sceneError, setSceneError] = useState<string | null>(detectWebGLIssue)
   const handleContextLost = useCallback(() => {
@@ -81,7 +81,7 @@ export default function WorldPage() {
         title={
           canGoHome
             ? '返回首页；游戏中可先按 Esc 释放鼠标'
-            : '先「返回上一步」（Esc）回到世界，再返回首页'
+            : '返回上一步（Esc）回到世界，再返回首页'
         }
         onClick={(event) => {
           event.stopPropagation()
@@ -94,7 +94,7 @@ export default function WorldPage() {
           document.exitPointerLock?.()
         }}
       >
-        ← 返回首页
+        {canGoHome ? '← 返回首页' : '← 返回上一步'}
       </Link>
       <WorldErrorBoundary>
         {sceneError ? (
@@ -122,48 +122,15 @@ export default function WorldPage() {
                 <SymbolParticles />
                 <NpcGuide />
                 {/* 传送门：通往现有 2D 交互实验室 */}
-                <Portal
-                  position={[0, 2.2, -9]}
-                  route="/knowledge-map"
-                  title="知识星图"
-                  color="#f0abfc"
-                />
-                <Portal
-                  position={[-4.5, 2.2, -59]}
-                  route="/limit"
-                  title="ε-δ 极限实验室"
-                  color="#67e8f9"
-                />
-                <Portal
-                  position={[4.5, 2.2, -59]}
-                  route="/derivative"
-                  title="导数与切线实验室"
-                  color="#34d399"
-                />
-                <Portal
-                  position={[43, gradientHeight(43, 6) + 2.2, 6]}
-                  route="/multivariate"
-                  title="多元函数实验室"
-                  color="#22d3ee"
-                />
-                <Portal
-                  position={[-49, 2.2, 8]}
-                  route="/matrix"
-                  title="矩阵变换实验室"
-                  color="#a78bfa"
-                />
-                <Portal
-                  position={[-6, 2.2, 44]}
-                  route="/probability"
-                  title="大数定律实验室"
-                  color="#fcd34d"
-                />
-                <Portal
-                  position={[6, 2.2, 44]}
-                  route="/clt"
-                  title="中心极限定理实验室"
-                  color="#fb923c"
-                />
+                {WORLD_PORTALS.map((portal) => (
+                  <Portal
+                    key={portal.route}
+                    position={portal.position}
+                    route={portal.route}
+                    title={portal.title}
+                    color={portal.color}
+                  />
+                ))}
               </Suspense>
               <Player />
               <Effects />

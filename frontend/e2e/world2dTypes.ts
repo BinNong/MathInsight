@@ -4,6 +4,7 @@ export interface World2DHandle {
   mobPositions: () => { x: number; y: number; kind: string; hp: number }[]
   fillMp: () => void
   scene: () => string
+  viewInfo: () => { scale: number; cols: number; rows: number }
   enterDungeon: () => void
   leaveDungeon: () => void
   startTrial: () => void
@@ -18,8 +19,14 @@ export interface World2DHandle {
   }
 }
 
+export interface World3DHandle {
+  playerPos: () => { x: number; y: number; z: number }
+  teleport: (x: number, z: number, yaw?: number) => void
+}
+
 declare global {
   interface Window {
     __world2d: World2DHandle
+    __world3d: World3DHandle
   }
 }

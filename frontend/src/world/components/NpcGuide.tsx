@@ -25,7 +25,8 @@ export default function NpcGuide() {
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'KeyE') return
       const s = useWorldStore.getState()
-      if (!s.started || s.overlay || s.dialogOpen || !document.pointerLockElement) return
+      // 不依赖鼠标锁定：预览 iframe / 触屏等环境下也能对话
+      if (!s.started || s.overlay || s.dialogOpen) return
       const dist = Math.hypot(playerPosition.x - NPC_POS[0], playerPosition.z - NPC_POS[2])
       if (dist < NEAR_DIST) {
         s.setDialogOpen(true)

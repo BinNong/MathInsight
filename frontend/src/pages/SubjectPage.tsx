@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import RouteState from '../components/RouteState'
 import SpecimenFigure from '../components/SpecimenFigure'
 import { getModulesForSubject, getSubjectById, LEARNING_MODULES } from '../data/subjects'
@@ -16,8 +16,12 @@ const SUBJECT_FIGURES: Record<string, string> = {
 
 export default function SubjectPage() {
   const { subjectId } = useParams<{ subjectId: string }>()
+  const navigate = useNavigate()
   const subject = getSubjectById(subjectId)
   const { recent } = useLearningProgress()
+  const canGoBack =
+    typeof window !== 'undefined' &&
+    ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0
   const recentSet = useMemo(() => new Set(recent.map((entry) => entry.id)), [recent])
 
   if (!subject) {
@@ -41,9 +45,15 @@ export default function SubjectPage() {
       style={{ '--subject-color': subject.color } as React.CSSProperties}
     >
       <header className="subject-hero">
-        <Link to="/" className="back-button">
-          ← 返回学习工作台
-        </Link>
+        {canGoBack ? (
+          <button type="button" className="back-button" onClick={() => navigate(-1)}>
+            ← 返回学习工作台
+          </button>
+        ) : (
+          <Link to="/" className="back-button">
+            ← 返回学习工作台
+          </Link>
+        )}
         <div className="subject-hero-grid">
           <div className="hero-content">
             <p className="subject-kicker">学科 · {subject.englishName}</p>

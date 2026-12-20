@@ -315,6 +315,7 @@ export class Combat {
   private maxHpBonus = 0 // 熟练/精通奖励的生命上限加成
   private respawnOn = true // 野外自动重生（秘境波次模式关闭）
   private pacifist = false // 轻松模式：怪物不主动追击、不伤人
+  private lastAggroNotice = -99 // 上次弹出「被盯上」提示的战斗时刻
 
   /** 当前灵感上限（基础 + 精通奖励） */
   get maxMp() {
@@ -404,6 +405,13 @@ export class Combat {
     return this.mobs
       .filter((m) => !m.dying)
       .map((m) => ({ x: m.x, y: m.y, kind: m.kind, hp: m.hp }))
+  }
+
+  /** 小地图与警戒指示：存活怪物坐标、是否正在追击、是否为头目 */
+  mobRadar(): { x: number; y: number; chase: boolean; boss: boolean }[] {
+    return this.mobs
+      .filter((m) => !m.dying)
+      .map((m) => ({ x: m.x, y: m.y, chase: m.state === 'chase', boss: m.scale > 1.2 }))
   }
 
   /** 存活怪物数（秘境波次判定） */
@@ -761,7 +769,14 @@ export class Combat {
         // 轻松模式：怪物不主动追击、不伤人
         if (m.state === 'chase') m.state = 'return'
       } else if (playerAlive && dist < m.spec.aggroR && distSpawn < 11) {
-        m.state = 'chase'
+        if (m.state !== 'chase') {
+          // 刚被盯上：立刻给出提示，避免怪物被树冠或屏幕边缘挡住时偷袭
+          m.state = 'chase'
+          if (this.time - this.lastAggroNotice > 1.5) {
+            this.lastAggroNotice = this.time
+            this.addFloater(player.x, player.y - 1.9, '⚠ 有混沌兽盯上你了', '#fca5a5', 13)
+          }
+        }
       } else if (m.state === 'chase') {
         m.state = 'return'
       }
@@ -1019,6 +1034,87 @@ export class Combat {
     return items
   }
 
+  /** 追击警戒层：穿透树冠的屏幕空间提示（! 徽标、脚下红圈、屏外方向箭头） */
+  private drawChaseAlerts(
+    ctx: CanvasRenderingContext2D,
+    camX: number,
+    camY: number,
+    scale: number,
+    vw: number,
+    vh: number
+  ) {
+    for (const m of this.mobs) {
+      if (m.dying || m.state !== 'chase') continue
+      const sx = (m.x * TILE_SRC - camX) * scale
+      const sy = (m.y * TILE_SRC - camY) * scale
+      const margin = 26
+      const inside = sx > 8 && sx < vw - 8 && sy > 8 && sy < vh - 8
+      if (!inside) {
+        // 屏幕外：在最近的边缘画一个指向怪物的红色箭头
+        const cx = vw / 2
+        const cy = vh / 2
+        const dx = sx - cx
+        const dy = sy - cy
+        const len = Math.hypot(dx, dy)
+        if (len < 1) continue
+        const ux = dx / len
+        const uy = dy / len
+        const tx = Math.abs(ux) > 1e-4 ? ((ux > 0 ? vw - margin : margin) - cx) / ux : Infinity
+        const ty = Math.abs(uy) > 1e-4 ? ((uy > 0 ? vh - margin : margin) - cy) / uy : Infinity
+        const t = Math.max(0, Math.min(tx, ty))
+        const bob = Math.sin(this.time * 9 + m.x) * 3
+        const ax = cx + ux * t + ux * bob
+        const ay = cy + uy * t + uy * bob
+        ctx.save()
+        ctx.translate(ax, ay)
+        ctx.rotate(Math.atan2(uy, ux))
+        ctx.fillStyle = 'rgba(248, 113, 113, 0.95)'
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+        ctx.lineWidth = 1.2
+        ctx.beginPath()
+        ctx.moveTo(15, 0)
+        ctx.lineTo(-7, -9)
+        ctx.lineTo(-3, 0)
+        ctx.lineTo(-7, 9)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        ctx.restore()
+        continue
+      }
+      const sheet = m.moving ? m.spec.run : m.spec.idle
+      const headTop = sy - sheet.fh * m.scale * scale
+      const k = scale / 2.5
+      const pulse = 0.55 + Math.sin(this.time * 8 + m.x * 2) * 0.25
+      // 脚下红色警戒圈
+      ctx.save()
+      ctx.globalAlpha = pulse
+      ctx.strokeStyle = '#f87171'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.ellipse(sx, sy, (12 + 4 * m.scale) * k, (5 + 1.6 * m.scale) * k, 0, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.restore()
+      // 头顶「!」徽标
+      const r = m.scale > 1.2 ? 12 : 10
+      const by = Math.max(r + 6, headTop - r - 2 + Math.sin(this.time * 7 + m.x) * 2)
+      ctx.save()
+      ctx.fillStyle = '#dc2626'
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.arc(sx, by, r, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = '#ffffff'
+      ctx.font = `800 ${Math.round(r * 1.4)}px "PingFang SC", sans-serif`
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('!', sx, by + 1)
+      ctx.restore()
+    }
+  }
+
   /** 屏幕空间特效：符号喷发 / 级数风暴 / 伤害飘字（在 vignette 前调用） */
   drawScreenFx(
     ctx: CanvasRenderingContext2D,
@@ -1030,6 +1126,9 @@ export class Combat {
   ) {
     const toSX = (wx: number) => (wx * TILE_SRC - camX) * scale
     const toSY = (wy: number) => (wy * TILE_SRC - camY) * scale
+
+    // 追击中的混沌兽：屏幕空间警戒（穿透树冠可见）—— 头顶「!」+ 脚下红圈，出屏时在边缘画方向箭头
+    this.drawChaseAlerts(ctx, camX, camY, scale, vw, vh)
     for (const fx of this.fxs) {
       if (fx.kind === 'glyphs') {
         const p = fx.t / fx.dur

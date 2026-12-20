@@ -40,6 +40,8 @@ export interface TrainingReward {
 
 interface World2DState {
   started: boolean
+  /** 当前场景：outdoor / 修炼馆 / dungeon（用于「返回上一步」逐层退出） */
+  scene: string
   overlay: OverlayTarget | null
   dialogNpc: string | null
   prompt: string | null
@@ -59,6 +61,7 @@ interface World2DState {
   /** HUD 大号交互按钮（靠近门 / 导师 / 传送门时出现） */
   interactButton: InteractButton | null
   setStarted: (v: boolean) => void
+  setScene: (scene: string) => void
   openOverlay: (t: OverlayTarget) => void
   closeOverlay: () => void
   setDialogNpc: (id: string | null) => void
@@ -77,6 +80,7 @@ interface World2DState {
 
 export const useWorld2DStore = create<World2DState>((set) => ({
   started: false,
+  scene: 'outdoor',
   overlay: null,
   dialogNpc: null,
   prompt: null,
@@ -91,6 +95,7 @@ export const useWorld2DStore = create<World2DState>((set) => ({
   guide: null,
   interactButton: null,
   setStarted: (v) => set({ started: v }),
+  setScene: (scene) => set({ scene }),
   openOverlay: (t) => set({ overlay: t }),
   closeOverlay: () => set({ overlay: null }),
   setDialogNpc: (id) => set({ dialogNpc: id }),

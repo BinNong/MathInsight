@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { startGame, type GameHandle } from './engine/loop'
-import { hasOpenLayer, subscribeBack, requestBack } from './ui/back'
+import { hasOpenLayer, subscribeBack, requestBack, useBackLayer, BACK_PRIORITY } from './ui/back'
+import { useWorld2DStore } from './store'
 import Intro from './ui/Intro'
 import Hud from './ui/Hud'
 import Dialog from './ui/Dialog'
@@ -16,8 +17,14 @@ export default function World2DPage() {
   const [attempt, setAttempt] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  // 是否有浮层 / 答题 / 对话打开：此时顶部链接只做「返回上一步」
+  // 是否有浮层 / 答题 / 对话 / 室内场景：此时顶部链接只做「返回上一步」
   const hasLayer = useSyncExternalStore(subscribeBack, hasOpenLayer, () => false)
+  const started = useWorld2DStore((s) => s.started)
+  const scene = useWorld2DStore((s) => s.scene)
+  // 在修炼馆 / 秘境里按 ESC 或顶部链接，先回到小镇（而不是直接退出整个世界）
+  useBackLayer(scene !== 'outdoor', BACK_PRIORITY.scene, () => {
+    window.dispatchEvent(new Event('mathinsight:leave-hall'))
+  })
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -56,7 +63,7 @@ export default function World2DPage() {
       <canvas ref={canvasRef} className="world2d-canvas" aria-label="微积分大陆游戏画布" />
       <Link
         to="/"
-        className="world2d-home-link"
+        className={`world2d-home-link${started ? '' : ' is-intro'}`}
         title={hasLayer ? '先返回上一步' : '离开小镇，回到学习工作台'}
         onClick={(e) => {
           // 有浮层 / 答题 / 对话时：先执行「返回上一步」，只有最外层才允许离开小镇

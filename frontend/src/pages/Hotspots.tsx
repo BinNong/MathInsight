@@ -61,6 +61,9 @@ export default function Hotspots() {
 
   return (
     <div className="hotspots-page">
+      <Link to="/" className="hotspot-back">
+        ← 返回学习工作台
+      </Link>
       <header className="hotspots-header">
         <p className="hotspots-eyebrow">MATH MEETS THE MOMENT · 数说热点</p>
         <h1>新闻里藏着数学题</h1>

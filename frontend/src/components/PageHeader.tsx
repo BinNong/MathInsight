@@ -22,6 +22,12 @@ export default function PageHeader({
   const navigate = useNavigate()
   const location = useLocation()
   const openPalette = usePaletteStore((state) => state.open)
+  // 有站内上一页时统一走 history 返回「上一步」；直接打开页面时才退回 backTo / 首页
+  const historyIdx =
+    typeof window !== 'undefined'
+      ? ((window.history.state as { idx?: number } | null)?.idx ?? 0)
+      : 0
+  const canGoBack = historyIdx > 0
   const quickLinks = [
     { to: '/knowledge-map', label: '知识地图' },
     { to: '/solver', label: '解题助手' },
@@ -29,14 +35,14 @@ export default function PageHeader({
 
   return (
     <header className="detail-header">
-      {backTo ? (
-        <Link to={backTo} className="detail-back-button">
-          ← {backLabel}
-        </Link>
-      ) : (
+      {canGoBack ? (
         <button type="button" className="detail-back-button" onClick={() => navigate(-1)}>
-          ← {backLabel}
+          ← 返回上一步
         </button>
+      ) : (
+        <Link to={backTo ?? '/'} className="detail-back-button">
+          ← {backTo ? backLabel : backLabel === '返回' ? '返回首页' : backLabel}
+        </Link>
       )}
 
       {breadcrumbs.length > 0 && (
