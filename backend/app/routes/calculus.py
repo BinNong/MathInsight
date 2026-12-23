@@ -48,9 +48,9 @@ def epsilon_delta_limit():
             func_str, x0, L, epsilon, domain_range
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -155,9 +155,9 @@ def derivative_tangent():
             func_str, x0, domain_range
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -192,9 +192,9 @@ def secant_approximation():
             func_str, x0, h_values, domain_range
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -214,9 +214,9 @@ def evaluate_function():
     try:
         result = CalculusService.evaluate_function(func_str, x_values)
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -251,9 +251,9 @@ def compute_limit():
     try:
         L = CalculusService.compute_limit(func_str, x0)
         return success_response({'L': L})
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -290,9 +290,9 @@ def higher_derivatives():
             func_str, x0, order, domain_range
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -323,9 +323,9 @@ def linear_approximation():
     try:
         result = CalculusService.linear_approximation(func_str, x0, domain_range)
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -368,9 +368,9 @@ def taylor_visualization():
             func_str, x0, max_order, domain_range
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -413,9 +413,9 @@ def evaluate_taylor_at_point():
             func_str, x0, x_eval, max_order
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -468,9 +468,9 @@ def riemann_sum():
             func_str, a, b, n, method, domain_range
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -518,7 +518,7 @@ def integration_convergence():
             func_str, a, b, n_values, domain_range
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')

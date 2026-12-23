@@ -7,7 +7,6 @@ Manim 生成结果缓存
 import hashlib
 import os
 import shutil
-from pathlib import Path
 from typing import Optional
 
 

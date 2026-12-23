@@ -98,6 +98,30 @@ const MAX_OBS = 12
 /** 一轮动画的时长（毫秒），实际时长再除以速度 */
 const ANIMATION_DURATION_MS = 8000
 
+/** 面积图几何常量：单位正方形与两条概率条带 */
+const AREA_SQUARE_TOP = 1
+const AREA_STRIP1 = { bottom: -0.2, top: -0.11 }
+const AREA_STRIP2 = { bottom: -0.41, top: -0.32 }
+
+/** 推导流程图的列位置与节点尺寸 */
+const FLOW = {
+  root: 0.04,
+  prior: 0.2,
+  likelihood: 0.45,
+  joint: 0.68,
+  posterior: 0.9,
+  halfWidth: 0.095,
+  halfHeight: 0.075,
+}
+
+/** 证据方向的文案 */
+const verdictText: Record<string, string> = {
+  support: '证据支持',
+  oppose: '证据反对',
+  neutral: '证据无信息',
+  unavailable: '不可得',
+}
+
 /** 颜色转半透明填充，色相只有一个出处 */
 function withAlpha(hex: string, alpha: number): string {
   const value = hex.replace('#', '')
@@ -753,10 +777,6 @@ export default function BayesTheorem() {
    * 面积图（树状图）
    * ------------------------------------------------------------------- */
 
-  const AREA_SQUARE_TOP = 1
-  const AREA_STRIP1 = { bottom: -0.2, top: -0.11 }
-  const AREA_STRIP2 = { bottom: -0.41, top: -0.32 }
-
   const areaData: Trace[] = useMemo(() => {
     const traces: Trace[] = []
 
@@ -1071,16 +1091,6 @@ export default function BayesTheorem() {
    * 推导流程图
    * ------------------------------------------------------------------- */
 
-  const FLOW = {
-    root: 0.04,
-    prior: 0.2,
-    likelihood: 0.45,
-    joint: 0.68,
-    posterior: 0.9,
-    halfWidth: 0.095,
-    halfHeight: 0.075,
-  }
-
   const rowYs = useMemo(() => (eventCount === 3 ? [0.74, 0.5, 0.26] : [0.66, 0.34]), [eventCount])
 
   const flowShapes: Shape[] = useMemo(() => {
@@ -1292,13 +1302,6 @@ export default function BayesTheorem() {
   /* ---------------------------------------------------------------------
    * 读数条与说明文案
    * ------------------------------------------------------------------- */
-
-  const verdictText: Record<string, string> = {
-    support: '证据支持',
-    oppose: '证据反对',
-    neutral: '证据无信息',
-    unavailable: '不可得',
-  }
 
   const renderReadout = () => {
     return (

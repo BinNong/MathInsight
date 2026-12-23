@@ -3,7 +3,7 @@
 
 统一响应结构由 app.utils.response 提供，与其他业务路由保持一致。
 """
-from flask import Blueprint, request, current_app
+from flask import Blueprint, request
 
 from app import auth
 from app.auth_guard import TOKEN_COOKIE_NAME

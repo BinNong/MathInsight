@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from app.services.vector_field_service import VectorFieldService
-from app.utils.validation import validate_request_data, safe_float, safe_float_list, safe_int
+from app.utils.validation import validate_request_data, safe_float_list
 from app.utils.response import success_response, error_response, math_error_response
 
 vector_field_bp = Blueprint('vector_field', __name__)
@@ -44,7 +44,7 @@ def vector_field():
             p_str, q_str, x_range, y_range, resolution
         )
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -81,7 +81,7 @@ def streamline():
             p_str, q_str, start_points, tuple(t_span), t_eval, direction
         )
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -118,7 +118,7 @@ def line_integral():
             p_str, q_str, path_config, num_points
         )
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -195,7 +195,7 @@ def flux_integral():
                 'path': result.get('path'),
                 'field': result.get('field')})
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -247,7 +247,7 @@ def curl_divergence():
                 'value': div_val
             },
             'point': {'x': x_val, 'y': y_val}})
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -496,7 +496,7 @@ def vector_field_3d():
             p_str, q_str, r_str, x_range, y_range, z_range, resolution
         )
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -535,7 +535,7 @@ def streamline_3d():
             p_str, q_str, r_str, start_points, tuple(t_span), t_eval, direction
         )
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -571,7 +571,7 @@ def curl_divergence_3d():
             p_str, q_str, r_str, x_val, y_val, z_val
         )
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -620,7 +620,7 @@ def surface_integral():
             p_str, q_str, r_str, surface_type, surface_params, orientation, resolution
         )
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -668,7 +668,7 @@ def gauss_theorem():
             p_str, q_str, r_str, solid_type, solid_params, resolution
         )
         return jsonify(result)
-    except Exception as e:
+    except Exception:
         import traceback
         traceback.print_exc()
         return math_error_response('calculation')

@@ -17,7 +17,7 @@ import string
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import g, has_app_context
+from flask import g
 from itsdangerous import (
     BadSignature,
     SignatureExpired,
@@ -27,7 +27,9 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 # backend/ 目录（容器内对应 /app）
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = BACKEND_DIR / 'data'
+# 数据目录默认在 backend/data；测试 / CI 可通过 MATHINSIGHT_DATA_DIR 指向隔离目录，
+# 数据库与 secret_key 会一起迁移，避免端到端测试写入真实开发库。
+DATA_DIR = Path(os.environ.get('MATHINSIGHT_DATA_DIR') or (BACKEND_DIR / 'data')).expanduser()
 DB_PATH = DATA_DIR / 'mathinsight.db'
 SECRET_KEY_PATH = DATA_DIR / 'secret_key'
 

@@ -1,7 +1,7 @@
 from flask import Blueprint, request
 from app.services.multivariate_service import MultivariateService
 import sympy as sp
-from app.utils.validation import validate_request_data, safe_float, safe_float_list, safe_int
+from app.utils.validation import validate_request_data, safe_float, safe_float_list
 from app.utils.response import success_response, error_response, math_error_response
 
 multivariate_bp = Blueprint('multivariate', __name__)
@@ -44,9 +44,9 @@ def surface_visualization():
             func_str, x_range, y_range, resolution
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -90,9 +90,9 @@ def contour_visualization():
             func_str, x_range, y_range, levels, resolution
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -133,9 +133,9 @@ def gradient_visualization():
             func_str, x_range, y_range, resolution
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -169,9 +169,9 @@ def partial_derivatives():
     try:
         result = MultivariateService.partial_derivatives(func_str, x0, y0)
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -213,9 +213,9 @@ def gradient_descent():
             func_str, start_x, start_y, learning_rate, steps
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 
@@ -276,9 +276,9 @@ def compute_surface():
             resolution, contour_levels, show_gradient, show_tangent_plane
         )
         return success_response(result)
-    except (ValueError, sp.SympifyError) as e:
+    except (ValueError, sp.SympifyError):
         return math_error_response('parse')
-    except Exception as e:
+    except Exception:
         return math_error_response('calculation')
 
 

@@ -9,7 +9,7 @@
 配色沿用站点主色 #9c3b2e 与辅助色 #2c6e8f。
 """
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 from scipy import stats
@@ -139,7 +139,6 @@ def _power_law(p: dict[str, Any]) -> RecipeResult:
     logx, logy = np.log(x), np.log(y)
     b, log_a = np.polyfit(logx, logy, 1)
     a = float(np.exp(log_a))
-    yhat = np.exp(log_a + b * logx)
     ss_res = float(np.sum((logy - (log_a + b * logx)) ** 2))
     ss_tot = float(np.sum((logy - logy.mean()) ** 2))
     r2 = 1 - ss_res / ss_tot if ss_tot > 0 else 0.0
@@ -180,7 +179,7 @@ def _correlation(p: dict[str, Any]) -> RecipeResult:
             {'type': 'scatter', 'mode': 'lines',
              'x': [round(float(v), 3) for v in xs],
              'y': [round(float(slope * v + intercept), 3) for v in xs],
-             'name': f'最小二乘拟合', 'line': {'color': AUX, 'width': 2.5, 'dash': 'dash'}},
+             'name': '最小二乘拟合', 'line': {'color': AUX, 'width': 2.5, 'dash': 'dash'}},
         ],
         'layout': _layout(f'散点与最小二乘直线：相关系数 r≈{r:.3f}', '自变量 x', '因变量 y'),
     }

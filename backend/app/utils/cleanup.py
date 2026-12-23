@@ -7,7 +7,6 @@ import os
 import shutil
 import threading
 import time
-from pathlib import Path
 from typing import Optional
 
 DEFAULT_MAX_AGE_HOURS = 24

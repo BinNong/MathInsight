@@ -1,7 +1,6 @@
 """
 知识图谱路由与服务测试
 """
-import pytest
 
 from app.services.knowledge_graph_service import (
     KnowledgeGraphService,

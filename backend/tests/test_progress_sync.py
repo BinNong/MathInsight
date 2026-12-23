@@ -2,7 +2,6 @@
 import pytest
 
 from app import auth
-from app.auth_guard import TOKEN_COOKIE_NAME
 
 
 @pytest.fixture(autouse=True)

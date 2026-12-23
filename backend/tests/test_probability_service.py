@@ -1,4 +1,3 @@
-import pytest
 
 from app.services.probability_service import ProbabilityService
 

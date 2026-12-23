@@ -26,7 +26,7 @@ from app.services.manim_cache import (
     save_cached_video,
 )
 from app.services.manim_security import CodeSecurityError, ensure_code_safe
-from app.services.manim_task_manager import ManimTask, ManimTaskManager, TaskStatus, task_manager
+from app.services.manim_task_manager import ManimTask, TaskStatus, task_manager
 
 
 # 分辨率到 manim 质量参数、渲染超时、输出目录名的映射

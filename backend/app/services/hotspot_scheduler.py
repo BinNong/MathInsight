@@ -8,9 +8,7 @@ Python 实算数值与图表 → 校验 → 原子写入数据卷。全程写日
 沿用 cleanup.py 的 threading.Thread + sleep 模式，零新依赖；部署形态为
 gunicorn 单 worker，线程随 create_app 启动一次。
 """
-import json
 import threading
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -20,7 +18,7 @@ from app.services import hotspot_news
 from app.services.hotspot_generator import (
     GenerationError, HotspotGenerator, VALID_BRANCHES,
 )
-from app.services.hotspot_service import HotspotService, SEED_PATH
+from app.services.hotspot_service import HotspotService
 
 LOG_NAME = 'hotspot_generator.log'
 LOG_MAX_LINES = 400

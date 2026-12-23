@@ -2,7 +2,7 @@
 微积分服务模块
 提供极限、导数、积分等可视化计算功能
 """
-from typing import Dict, List, Any, Union
+from typing import Dict, List, Any
 import sympy as sp
 import numpy as np
 from app.utils.math_utils import (
@@ -911,7 +911,7 @@ class CalculusService:
             f_numeric = sp.lambdify(x, func, 'numpy')
             try:
                 exact_value, _ = quad(f_numeric, a, b)
-            except:
+            except Exception:
                 exact_value = None
 
         # 定义不同的数值积分方法

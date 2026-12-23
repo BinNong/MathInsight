@@ -1,7 +1,6 @@
 import json
 import os
 
-import pytest
 
 
 class TestHealthEndpoint:
@@ -264,7 +263,6 @@ class TestDownloadSecurity:
 
     def test_download_existing_file_succeeds(self, client, tmp_path, monkeypatch):
         # 临时创建一个允许下载的测试文件
-        from app import create_app
         # 使用 conftest 中的 client 时 downloads 目录已固定，这里直接写入真实目录
         downloads_dir = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),

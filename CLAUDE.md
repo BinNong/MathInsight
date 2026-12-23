@@ -21,8 +21,11 @@ MathInsight is a web-based 高等数学 (Advanced Mathematics) intelligent teach
 # Run the Flask application (from backend directory)
 python run.py
 
-# Run backend tests
-cd backend && .venv/bin/python -m pytest -q
+# Run backend static checks, tests and coverage
+cd backend && .venv/bin/python -m ruff check . && .venv/bin/python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=65
+
+# Run frontend unit tests (Vitest)
+cd frontend && npm test
 
 # Run frontend dev server (from frontend directory)
 npm run dev

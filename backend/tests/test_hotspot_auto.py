@@ -211,7 +211,6 @@ class TestGenerator:
             chat = type('Chat', (), {'completions': _OACompletions()})()
 
         gen = HotspotGenerator(api_key='fake', llm_client=_OAClient(), protocol='openai')
-        from app.services.hotspot_news import NewsItem as NI
         with pytest.raises(GenerationError, match='思考内容兜底'):
             gen.generate([_make_news(tmp_path)], recent=[])
 

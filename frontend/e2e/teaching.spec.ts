@@ -41,7 +41,9 @@ test.describe('ε-δ 图元直接操作（L3）', () => {
     expect(await plot.locator('rect.ewdrag').count()).toBeGreaterThan(0)
 
     // 两个可编辑色带 shape
-    const shapes = await plot.evaluate((gd: any) => gd._fullLayout.shapes.length)
+    const shapes = await plot.evaluate(
+      (gd: { _fullLayout: { shapes: unknown[] } }) => gd._fullLayout.shapes.length
+    )
     expect(shapes).toBe(2)
   })
 })
@@ -60,7 +62,9 @@ test.describe('L2 新增实验模块', () => {
     // 页面新增了新手引导与「严格定义」折叠块，标题改用 heading 定位避免歧义
     await expect(page.getByRole('heading', { name: /特征值与特征向量/ })).toBeVisible()
     // 「特征多项式」同时出现在读数条与严格定义里，strict mode 会歧义，两处分别断言
-    await expect(page.getByLabel('特征值几何').getByText('特征多项式')).toBeVisible({ timeout: 15000 })
+    await expect(page.getByLabel('特征值几何').getByText('特征多项式')).toBeVisible({
+      timeout: 15000,
+    })
     await expect(page.getByLabel('学习说明').getByText('特征多项式')).toBeVisible()
     await expect(page.getByText('是否为特征向量')).toBeVisible()
   })

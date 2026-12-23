@@ -12,7 +12,6 @@ from sympy.parsing.sympy_parser import (
 )
 from typing import List, Dict, Tuple, Any
 import logging
-import os
 
 logger = logging.getLogger(__name__)
 
@@ -1265,7 +1264,6 @@ def analyze_taylor_series(expr: str, x0: float, max_order: int = 5,
             radius = None
 
         # 生成级数摘要
-        non_zero_terms = [c for c in coefficients if c['coefficient'] is not None and abs(c['coefficient']) > 1e-12]
         if radius is None:
             series_summary = f"{expr} 在 x₀ = {x0} 处的泰勒级数在实数域内无明显奇点，可能在整个实数轴收敛。"
         else:

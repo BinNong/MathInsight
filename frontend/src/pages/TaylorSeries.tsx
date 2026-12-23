@@ -292,7 +292,7 @@ export default function TaylorSeries() {
   // 换题目（函数 / 展开点 / 绘图范围）时回到自动定标
   useEffect(() => {
     setViewRange(null)
-  }, [request.function, request.x0, request.domain_range[0], request.domain_range[1]])
+  }, [request.function, request.x0, request.domain_range])
 
   const [isUpdating, setIsUpdating] = useState(false)
 
@@ -410,12 +410,13 @@ export default function TaylorSeries() {
     [currentRange, fetchTaylorData]
   )
 
-  const handleRelayout = useCallback(
-    debounce((event: PlotRelayoutEvent) => {
-      if (!event['xaxis.range[0]'] || !event['xaxis.range[1]']) return
-      const newXRange: [number, number] = [event['xaxis.range[0]'], event['xaxis.range[1]']]
-      handleRelayoutCore(newXRange)
-    }, 300),
+  const handleRelayout = useMemo(
+    () =>
+      debounce((event: PlotRelayoutEvent) => {
+        if (!event['xaxis.range[0]'] || !event['xaxis.range[1]']) return
+        const newXRange: [number, number] = [event['xaxis.range[0]'], event['xaxis.range[1]']]
+        handleRelayoutCore(newXRange)
+      }, 300),
     [handleRelayoutCore]
   )
 
@@ -485,7 +486,7 @@ export default function TaylorSeries() {
 
   // 进度 → 阶数：op 为连续建造位置，第 n 阶在 op∈(n−1, n] 之间淡入
   const op = progress * (maxOrder + 1)
-  const alphaOf = (order: number) => clamp(op - order + 1, 0, 1)
+  const alphaOf = useCallback((order: number) => clamp(op - order + 1, 0, 1), [op])
   const currentOrder = clamp(Math.floor(op + 1e-9), 0, maxOrder)
 
   // 单点评估数据是否与当前评估点同步（避免显示上一处的数值）
@@ -726,7 +727,7 @@ export default function TaylorSeries() {
     evalData,
     currentApprox,
     currentOrder,
-    op,
+    alphaOf,
   ])
 
   // 图上标注：把关键量写成具体数值

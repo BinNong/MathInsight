@@ -795,12 +795,16 @@ export default function DerivativeTangent() {
     [currentRange, fetchTangentData, fetchSecantData, fetchLinearData, fetchHigherData]
   )
 
-  const handleRelayout = useCallback(
-    debounce((event: PlotRelayoutEvent, rangeType: 'tangent' | 'secant' | 'linear' | 'higher') => {
-      if (!event['xaxis.range[0]'] || !event['xaxis.range[1]']) return
-      const newXRange: [number, number] = [event['xaxis.range[0]'], event['xaxis.range[1]']]
-      handleRelayoutCore(newXRange, rangeType)
-    }, 300),
+  const handleRelayout = useMemo(
+    () =>
+      debounce(
+        (event: PlotRelayoutEvent, rangeType: 'tangent' | 'secant' | 'linear' | 'higher') => {
+          if (!event['xaxis.range[0]'] || !event['xaxis.range[1]']) return
+          const newXRange: [number, number] = [event['xaxis.range[0]'], event['xaxis.range[1]']]
+          handleRelayoutCore(newXRange, rangeType)
+        },
+        300
+      ),
     [handleRelayoutCore]
   )
 

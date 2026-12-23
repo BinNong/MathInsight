@@ -349,7 +349,7 @@ export default function EpsilonDeltaLimit() {
   // 换题目（函数 / 极限点 / 极限值 / 绘图范围）时回到自动定标
   useEffect(() => {
     setViewRange(null)
-  }, [request.function, request.x0, request.L, request.domain_range[0], request.domain_range[1]])
+  }, [request.function, request.x0, request.L, request.domain_range])
 
   const fetchData = useCallback(
     async (range?: [number, number], isManual = false) => {
@@ -386,39 +386,36 @@ export default function EpsilonDeltaLimit() {
     [request]
   )
 
-  const autoComputeLimit = useCallback(
-    debounce(async () => {
-      if (!isValidFunctionExpression(request.function)) return
-      if (isManualLRef.current) return
+  const autoComputeLimit = useMemo(
+    () =>
+      debounce(async () => {
+        if (!isValidFunctionExpression(request.function)) return
+        if (isManualLRef.current) return
 
-      setIsComputingLimit(true)
-      try {
-        const response = await calculusApi.computeLimit(request.function, request.x0)
-        if (response.success) {
-          setRequest((prev) => ({ ...prev, L: response.data.L }))
+        setIsComputingLimit(true)
+        try {
+          const response = await calculusApi.computeLimit(request.function, request.x0)
+          if (response.success) {
+            setRequest((prev) => ({ ...prev, L: response.data.L }))
+          }
+        } catch (err) {
+          // 计算失败时忽略，不显示错误
+        } finally {
+          setIsComputingLimit(false)
         }
-      } catch (err) {
-        // 计算失败时忽略，不显示错误
-      } finally {
-        setIsComputingLimit(false)
-      }
-    }, 500),
+      }, 500),
     [request.function, request.x0]
   )
 
   useEffect(() => {
     setLoading(true)
     autoComputeLimit()
-  }, [])
-
-  useEffect(() => {
-    autoComputeLimit()
-  }, [request.function, request.x0])
+  }, [autoComputeLimit])
 
   useEffect(() => {
     setLoading(true)
     fetchData(undefined, true)
-  }, [request.function, request.x0, request.L, request.epsilon])
+  }, [fetchData])
 
   // 趋近动画：按时间推进进度，两侧同时向 x₀ 靠近
   useEffect(() => {
@@ -497,41 +494,42 @@ export default function EpsilonDeltaLimit() {
     setDeltaCheck(null)
   }
 
-  const handleRelayout = useCallback(
-    debounce((event: PlotRelayoutEvent) => {
-      // 图元拖拽：ε 带上/下边界（shape 0）与 δ 带左/右边界（shape 1）
-      const epsY0 = relayoutNumber(event, 'shapes[0].y0')
-      const epsY1 = relayoutNumber(event, 'shapes[0].y1')
-      if (epsY0 !== undefined || epsY1 !== undefined) {
-        // 取偏离 L 较远的一侧作为新 ε，保持 ε 带关于 L 对称
-        const y0 = epsY0 ?? (data ? data.epsilon_band.y_lower : request.L - request.epsilon)
-        const y1 = epsY1 ?? (data ? data.epsilon_band.y_upper : request.L + request.epsilon)
-        const newEpsilon = Math.max(0.001, Math.abs(y0 - request.L), Math.abs(y1 - request.L))
-        if (Math.abs(newEpsilon - request.epsilon) > 1e-4) {
-          setManualDelta(null)
-          setDeltaCheck(null)
-          setRequest((prev) => ({ ...prev, epsilon: Number(newEpsilon.toFixed(4)) }))
+  const handleRelayout = useMemo(
+    () =>
+      debounce((event: PlotRelayoutEvent) => {
+        // 图元拖拽：ε 带上/下边界（shape 0）与 δ 带左/右边界（shape 1）
+        const epsY0 = relayoutNumber(event, 'shapes[0].y0')
+        const epsY1 = relayoutNumber(event, 'shapes[0].y1')
+        if (epsY0 !== undefined || epsY1 !== undefined) {
+          // 取偏离 L 较远的一侧作为新 ε，保持 ε 带关于 L 对称
+          const y0 = epsY0 ?? (data ? data.epsilon_band.y_lower : request.L - request.epsilon)
+          const y1 = epsY1 ?? (data ? data.epsilon_band.y_upper : request.L + request.epsilon)
+          const newEpsilon = Math.max(0.001, Math.abs(y0 - request.L), Math.abs(y1 - request.L))
+          if (Math.abs(newEpsilon - request.epsilon) > 1e-4) {
+            setManualDelta(null)
+            setDeltaCheck(null)
+            setRequest((prev) => ({ ...prev, epsilon: Number(newEpsilon.toFixed(4)) }))
+          }
+          return
         }
-        return
-      }
 
-      const dX0 = relayoutNumber(event, 'shapes[1].x0')
-      const dX1 = relayoutNumber(event, 'shapes[1].x1')
-      if (dX0 !== undefined || dX1 !== undefined) {
-        const xLeft = dX0 ?? (data ? data.delta_band.x_left : request.x0 - 0.5)
-        const xRight = dX1 ?? (data ? data.delta_band.x_right : request.x0 + 0.5)
-        const delta = Math.max(0.001, Math.abs(xLeft - request.x0), Math.abs(xRight - request.x0))
-        if (Math.abs(delta - (manualDelta ?? data?.delta_values.delta ?? 0)) > 1e-4) {
-          setManualDelta(Number(delta.toFixed(4)))
-          verifyManualDelta(delta)
+        const dX0 = relayoutNumber(event, 'shapes[1].x0')
+        const dX1 = relayoutNumber(event, 'shapes[1].x1')
+        if (dX0 !== undefined || dX1 !== undefined) {
+          const xLeft = dX0 ?? (data ? data.delta_band.x_left : request.x0 - 0.5)
+          const xRight = dX1 ?? (data ? data.delta_band.x_right : request.x0 + 0.5)
+          const delta = Math.max(0.001, Math.abs(xLeft - request.x0), Math.abs(xRight - request.x0))
+          if (Math.abs(delta - (manualDelta ?? data?.delta_values.delta ?? 0)) > 1e-4) {
+            setManualDelta(Number(delta.toFixed(4)))
+            verifyManualDelta(delta)
+          }
+          return
         }
-        return
-      }
 
-      if (!event['xaxis.range[0]'] || !event['xaxis.range[1]']) return
-      const newXRange: [number, number] = [event['xaxis.range[0]'], event['xaxis.range[1]']]
-      handleRelayoutCore(newXRange)
-    }, 200),
+        if (!event['xaxis.range[0]'] || !event['xaxis.range[1]']) return
+        const newXRange: [number, number] = [event['xaxis.range[0]'], event['xaxis.range[1]']]
+        handleRelayoutCore(newXRange)
+      }, 200),
     [handleRelayoutCore, data, request, manualDelta, verifyManualDelta]
   )
 

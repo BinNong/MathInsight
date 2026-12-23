@@ -118,7 +118,11 @@ test.describe('2D World', () => {
     await expect(retryBtn).toBeVisible()
     await page.screenshot({ path: 'test-results/world2d-training-retry.png' })
     await retryBtn.click()
-    for (let i = 0; i < 5; i++) {
+    await expect(page.locator('.world2d-quiz-options')).toBeVisible()
+    // 错题重练的题数 = 上一轮错题数，可能少于 5 题；从题头读取本轮总题数
+    const retryBadge = await page.locator('.world2d-quiz-badge').innerText()
+    const retryTotal = Number(retryBadge.match(/第 1\/(\d+) 题/)?.[1] ?? 5)
+    for (let i = 0; i < retryTotal; i++) {
       await page.locator('.world2d-quiz-opt').first().click()
       await expect(page.locator('.world2d-explain')).toBeVisible()
       await page.locator('.world2d-next').click()

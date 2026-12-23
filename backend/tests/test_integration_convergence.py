@@ -1,5 +1,4 @@
 """数值积分收敛：精确值不可得时不得伪造零误差。"""
-import pytest
 import scipy.integrate
 
 from app.services.calculus_service import CalculusService

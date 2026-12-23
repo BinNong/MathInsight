@@ -1,6 +1,4 @@
-import math
 
-import pytest
 
 from app.services.linear_algebra_service import LinearAlgebraService
 

@@ -1,4 +1,3 @@
-import pytest
 from app.utils.validation import (
     validate_request_data,
     safe_float,

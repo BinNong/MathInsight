@@ -1,6 +1,5 @@
 """数说热点内容服务与接口测试。"""
 import json
-from pathlib import Path
 
 from app.services.hotspot_service import HotspotService, DATA_PATH
 

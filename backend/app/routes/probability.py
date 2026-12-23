@@ -69,7 +69,7 @@ def _validate_distribution_params(distribution: str, params: dict) -> tuple[bool
                 return False, '指数分布参数 λ 必须大于 0'
 
         elif distribution == 'normal':
-            mu = float(params.get('mu', 0.0))
+            float(params.get('mu', 0.0))
             sigma = float(params.get('sigma', 1.0))
             if sigma <= 0:
                 return False, '正态分布标准差 σ 必须大于 0'

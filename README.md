@@ -238,29 +238,46 @@ cd backend
 ## 开发与测试
 
 ```bash
-# 后端测试
-cd backend && .venv/bin/python -m pytest -q
+# 后端开发工具（ruff + pytest-cov）
+cd backend && .venv/bin/python -m pip install -r requirements-dev.txt
 
-# 前端类型检查、lint 与格式检查
+# 后端静态检查、测试与覆盖率
+.venv/bin/python -m ruff check .
+.venv/bin/python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=65
+
+# 前端类型检查、lint（零告警阈值）与格式检查
 cd frontend && npx tsc --noEmit
 npm run lint
 npm run format:check
 
+# 前端纯逻辑单测（Vitest）
+npm test
+
 # 前端构建
 npm run build
 
-# CI（GitHub Actions）在 push 到 main 与 PR 时自动执行：
-#   后端 pytest；前端 tsc → lint → format:check → build
+# CI（GitHub Actions）在 push 到 main 与 PR 时自动执行三个任务：
+#   backend：ruff → pytest + 覆盖率
+#   frontend：tsc → lint → format:check → Vitest → build
+#   e2e：隔离测试库 + 后端 + Vite + Playwright（桌面端与移动端）
 #   工作流文件：.github/workflows/ci.yml
 
 # 桌面端与移动端端到端测试（首次需安装 Chromium）
 npx playwright install chromium
 npm run e2e
 
-# E2E 全局登录态使用 demo_user / Testpass123（本地开发库）
+# E2E 全局登录态使用 demo_user / Testpass123
 # 若你的环境账号不同，可用环境变量覆盖：
 E2E_USERNAME=myuser E2E_PASSWORD=mypass npm run e2e
 # 注意：e2e 依赖本地后端已启动且该账号已注册（见「账号与首个管理员」）
+
+# 推荐的本地 e2e 方式：用 MATHINSIGHT_DATA_DIR 使用隔离数据目录，
+# 并通过 seed_e2e.py 准备测试账号，不污染 backend/data/mathinsight.db
+cd backend
+tmp_dir=$(mktemp -d)
+MATHINSIGHT_DATA_DIR="$tmp_dir" .venv/bin/python seed_e2e.py
+MATHINSIGHT_DATA_DIR="$tmp_dir" .venv/bin/python run.py &
+cd ../frontend && npm run e2e
 
 # 仅运行移动端
 npx playwright test --project=chromium-mobile

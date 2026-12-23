@@ -292,7 +292,7 @@ def ensure_code_safe(code: str) -> None:
 
     try:
         tree = ast.parse(code)
-    except SyntaxError as e:
+    except SyntaxError:
         # 语法错误会在渲染前单独校验，这里不当作安全问题
         return
 

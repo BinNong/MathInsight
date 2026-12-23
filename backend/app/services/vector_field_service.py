@@ -2,7 +2,7 @@
 向量场与线积分服务模块
 提供向量场可视化、流线计算、线积分、格林公式验证等功能
 """
-from typing import Dict, List, Any, Tuple, Optional
+from typing import Dict, List, Any, Tuple
 import sympy as sp
 import numpy as np
 from scipy.integrate import quad, solve_ivp, dblquad
@@ -502,7 +502,7 @@ class VectorFieldService:
                         if sol_forward.success:
                             x_vals.extend(sol_forward.y[0].tolist())
                             y_vals.extend(sol_forward.y[1].tolist())
-                    except:
+                    except Exception:
                         pass
 
                 # 后向积分
@@ -522,7 +522,7 @@ class VectorFieldService:
                             y_backward = sol_backward.y[1].tolist()
                             x_vals = list(reversed(x_backward)) + x_vals
                             y_vals = list(reversed(y_backward)) + y_vals
-                    except:
+                    except Exception:
                         pass
 
                 streamlines.append({
@@ -1614,7 +1614,7 @@ class VectorFieldService:
                     if np.isnan(wi) or np.isinf(wi):
                         wi = 0
                     return [ui, vi, wi]
-                except:
+                except Exception:
                     return [0, 0, 0]
 
             # 如果没有指定评估点，生成默认点
@@ -1645,7 +1645,7 @@ class VectorFieldService:
                                 'z': sol_forward.y[2].tolist(),
                                 'direction': 'forward'
                             })
-                    except Exception as e:
+                    except Exception:
                         pass
 
                 # 后向积分
@@ -1667,7 +1667,7 @@ class VectorFieldService:
                                 'z': sol_backward.y[2].tolist(),
                                 'direction': 'backward'
                             })
-                    except Exception as e:
+                    except Exception:
                         pass
 
             return {
@@ -2089,9 +2089,6 @@ class VectorFieldService:
                 flux_density = np.where(np.isnan(flux_density) | np.isinf(flux_density), 0, flux_density)
 
                 # 计算积分
-                du = (u_range[1] - u_range[0]) / (resolution - 1)
-                dv = (v_range[1] - v_range[0]) / (resolution - 1)
-
                 if orientation == 'inward':
                     flux_density = -flux_density
                     normal_x = -normal_x
@@ -2257,8 +2254,6 @@ class VectorFieldService:
                 flux_density = np.where(np.isnan(flux_density) | np.isinf(flux_density), 0, flux_density)
 
                 # 计算面积分
-                du = (u_range[1] - u_range[0]) / (resolution - 1)
-                dv = (v_range[1] - v_range[0]) / (resolution - 1)
                 surface_integral = _trapezoid(_trapezoid(flux_density, v_vals, axis=0), u_vals)
 
                 # 体积积分 - 使用数值积分（避免 SymPy 解析积分过慢）
@@ -2330,7 +2325,7 @@ class VectorFieldService:
                 def div_func_3d(z_val, y_val, x_val):
                     try:
                         return div_func(x_val, y_val, z_val)
-                    except:
+                    except Exception:
                         return 0
 
                 # 体积积分
@@ -2447,21 +2442,19 @@ class VectorFieldService:
                     flux_density = np.full_like(U, float(flux_density))
                 flux_density = np.where(np.isnan(flux_density) | np.isinf(flux_density), 0, flux_density)
 
-                du = 2*np.pi / (resolution - 1)
-                dv = h / (resolution - 1)
                 surface_integral_side = _trapezoid(_trapezoid(flux_density, v_vals, axis=0), u_vals)
 
                 # 顶面 z = h/2, 法向量向上 (0, 0, 1)
                 def flux_top_func(x_val, y_val):
                     try:
                         return float(R.subs({x: x_val, y: y_val, z: z_max}))
-                    except:
+                    except Exception:
                         return 0
 
                 def flux_bottom_func(x_val, y_val):
                     try:
                         return float(-R.subs({x: x_val, y: y_val, z: z_min}))
-                    except:
+                    except Exception:
                         return 0
 
                 # 数值积分顶面和底面
@@ -2471,7 +2464,6 @@ class VectorFieldService:
 
                 X_top = RHO * np.cos(THETA)
                 Y_top = RHO * np.sin(THETA)
-                Z_top = np.full_like(X_top, z_max)
 
                 # 使用向量化操作代替嵌套列表推导式
                 flux_top_vals = np.vectorize(flux_top_func)(X_top, Y_top)
@@ -2482,7 +2474,6 @@ class VectorFieldService:
 
                 X_bot = RHO * np.cos(THETA)
                 Y_bot = RHO * np.sin(THETA)
-                Z_bot = np.full_like(X_bot, z_min)
 
                 # 使用向量化操作代替嵌套列表推导式
                 flux_bottom_vals = np.vectorize(flux_bottom_func)(X_bot, Y_bot)
@@ -2499,7 +2490,7 @@ class VectorFieldService:
                 def div_func_3d(z_val, y_val, x_val):
                     try:
                         return div_func(x_val, y_val, z_val)
-                    except:
+                    except Exception:
                         return 0
 
                 volume_integral_val, _ = tplquad(
@@ -2541,7 +2532,7 @@ class VectorFieldService:
                 'gauss_theorem': {
                     'surface_integral': {
                         'value': float(surface_integral),
-                        'expression': f'∬_S F·dS = ∬_S (P dydz + Q dzdx + R dxdy)'
+                        'expression': '∬_S F·dS = ∬_S (P dydz + Q dzdx + R dxdy)'
                     },
                     'volume_integral': {
                         'value': float(volume_integral_val),

@@ -2,11 +2,11 @@
 数学解题助手路由测试
 """
 import json
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 import pytest
 
-from app.services.solver_service import MathSolverService, SolverConfigurationError, VALID_TOPICS
+from app.services.solver_service import MathSolverService, VALID_TOPICS
 from app.config import Config
 
 

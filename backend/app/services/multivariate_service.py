@@ -2,7 +2,7 @@
 多元函数服务模块
 提供 3D 曲面图、等高线、偏导数、梯度场等可视化计算功能
 """
-from typing import Dict, List, Any, Tuple, Optional
+from typing import Dict, List, Any
 import sympy as sp
 import numpy as np
 from app.utils.math_utils import _safe_parse
