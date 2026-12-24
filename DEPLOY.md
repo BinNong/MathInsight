@@ -39,9 +39,12 @@ tar -czf mathinsight-deploy.tar.gz \
     --exclude='__pycache__' \
     --exclude='*.pyc' \
     --exclude='.venv' \
+    --exclude='backend/.env' \
+    --exclude='backend/data' \
+    --exclude='backend/tests' \
     --exclude='backend/media' \
     --exclude='backend/downloads' \
-    backend/ frontend/dist/ Dockerfile nginx-mathinsight.conf deploy.sh
+    backend/ frontend/dist/ scripts/ Dockerfile .dockerignore nginx-mathinsight.conf deploy.sh
 
 # 上传到服务器
 scp mathinsight-deploy.tar.gz ubuntu@nongbin.site:~/
@@ -117,11 +120,13 @@ chmod +x deploy.sh
 ./deploy.sh
 ```
 
-脚本自动完成：
-1. 预检 `backend/.env` 和 Docker，使用 `npm ci && npm run build` 编译前端；无 npm 时使用已上传的 dist 文件
-2. 将静态文件复制到 `/var/www/mathinsight/`，并设置下载目录供 UID 10001 的非 root 容器用户写入
-3. 以单 worker、2 CPU、4GB 内存和 256 PID 上限构建并启动 Flask Docker 容器（端口 5001）
-4. 等待容器健康检查通过，失败时输出最近日志并以非零状态退出
+脚本按以下顺序自动完成：
+1. 预检 `backend/.env`、Docker 可用性与根分区剩余空间（默认至少 2048 MB，可用 `MIN_FREE_MB` 覆盖），空间不足会直接中止
+2. 编译前端：服务器有 npm 且存在 `frontend/package-lock.json` 时执行 `npm ci && npm run build`；否则使用已有的 `frontend/dist`（传 `SKIP_FRONTEND_BUILD=1` 可强制使用预构建产物）
+3. 标记上一镜像用于回滚，构建新的 Flask 镜像
+4. 调用 `scripts/backup_db.sh` 在线备份 SQLite 数据库到 `/var/backups/mathinsight`（保留最近 14 份并执行 `PRAGMA integrity_check`）
+5. 以单 worker、2 CPU、4GB 内存、256 PID 上限、单文件日志 50MB × 3 启动容器（端口 5001），等待健康检查通过；失败时输出最近日志并自动回滚到上一镜像
+6. 后端健康后才将静态文件复制到 `/var/www/mathinsight/`，避免出现「前端已更新、后端不可用」的窗口；最后保留最近 2 个 rollback 镜像
 
 单 worker 是有意的部署约束：当前 Manim 任务状态保存在单进程和本机文件中，多 worker 会把其他进程的执行中任务误判为失败。需要横向扩展时，应先迁移到共享任务队列与跨进程取消机制。
 
@@ -178,21 +183,79 @@ docker inspect --format '{{.State.Health.Status}}' mathinsight-backend
 
 浏览器访问 `https://nongbin.site/mathinsight` 确认页面正常。
 
+## 数据备份与恢复
+
+- 每次执行 `deploy.sh` 前会自动备份 `/var/www/mathinsight/data/mathinsight.db` 到 `/var/backups/mathinsight/mathinsight-YYYYmmdd-HHMMSS.db`（目录权限 700，保留最近 14 份，备份使用 SQLite 在线备份 API 并做 `PRAGMA integrity_check`）。
+- 备份目录不在静态文件目录下，不会被 Nginx 对外提供访问。
+
+手动或定时备份：
+
+```bash
+# 手动执行
+sudo bash scripts/backup_db.sh
+
+# 每天 03:15 自动备份（写入 root 的 crontab）
+( sudo crontab -l 2>/dev/null; echo "15 3 * * * $(pwd)/scripts/backup_db.sh >> /var/log/mathinsight-backup.log 2>&1" ) | sudo crontab -
+```
+
+恢复备份（会覆盖当前数据库，请先确认备份文件）：
+
+```bash
+sudo docker stop mathinsight-backend
+sudo cp /var/backups/mathinsight/mathinsight-YYYYmmdd-HHMMSS.db /var/www/mathinsight/data/mathinsight.db
+sudo rm -f /var/www/mathinsight/data/mathinsight.db-wal /var/www/mathinsight/data/mathinsight.db-shm
+sudo chown 10001:10001 /var/www/mathinsight/data/mathinsight.db
+sudo docker start mathinsight-backend
+curl --fail http://127.0.0.1:5001/api/health
+```
+
+备份文件权限仅 root 可读；下载到本地可使用：
+
+```bash
+ssh ubuntu@nongbin.site "sudo cat /var/backups/mathinsight/<备份文件名>" > <本地文件名>
+```
+
+## 磁盘与日志防护
+
+- `deploy.sh` 默认要求根分区至少 2048 MB 可用（可用 `MIN_FREE_MB` 调整），不足会中止部署，避免构建或启动过程中写满磁盘导致 SQLite `disk I/O error`。
+- 后端容器启动时设置 `--log-driver json-file --log-opt max-size=50m --log-opt max-file=3`，避免单个容器日志无限增长。
+- 共享服务器上的其他容器不受本脚本控制，建议在服务器安装日志守卫，每 6 小时截断一次超过 512MiB 的 `json-file` 日志：
+
+```bash
+sudo tee /etc/cron.d/docker-log-guard >/dev/null <<'EOF'
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+15 */6 * * * root /usr/bin/find /var/lib/docker/containers -name '*-json.log' -type f -size +512M -exec /usr/bin/truncate -s 0 {} +
+EOF
+sudo chmod 644 /etc/cron.d/docker-log-guard
+```
+
+- 不要把备份放在 `/var/www/mathinsight/` 下，该目录由 Nginx 对外提供静态访问。
+
 ## 后续更新
 
 ```bash
 # 1. 本地重新编译前端
 cd frontend && npm run build && cd ..
 
-# 2. 上传前端静态文件
-scp -r frontend/dist/* ubuntu@nongbin.site:~/mathinsight-dist/
-ssh ubuntu@nongbin.site "sudo cp -r ~/mathinsight-dist/* /var/www/mathinsight/"
+# 2. 打包并上传本次变更（不包含服务器上的 .env、data、media、downloads）
+tar -czf mathinsight-update.tar.gz \
+    --exclude='__pycache__' \
+    --exclude='*.pyc' \
+    --exclude='.venv' \
+    --exclude='backend/.env' \
+    --exclude='backend/data' \
+    --exclude='backend/tests' \
+    --exclude='backend/media' \
+    --exclude='backend/downloads' \
+    backend/ frontend/dist/ scripts/ Dockerfile .dockerignore deploy.sh
+scp mathinsight-update.tar.gz ubuntu@nongbin.site:~/
 
-# 3. 上传后端变更并重建 Docker
-scp Dockerfile ubuntu@nongbin.site:~/mathinsight/
-scp backend/requirements.txt ubuntu@nongbin.site:~/mathinsight/backend/
-ssh ubuntu@nongbin.site "cd ~/mathinsight && ./deploy.sh"
+# 3. 在服务器解压并执行健康门控部署
+ssh ubuntu@nongbin.site "tar -xzf ~/mathinsight-update.tar.gz -C ~/mathinsight && cd ~/mathinsight && SKIP_FRONTEND_BUILD=1 ./deploy.sh"
 ```
+
+> 不要在服务器上直接 `cp -r` 整个前端 dist 到 `/var/www/mathinsight/` 后不管后端：新流程会先完成数据库备份、后端镜像构建与健康检查（失败自动回滚），确认后端健康后才切换前端静态文件。
 
 ## 排查问题
 
@@ -210,6 +273,8 @@ docker logs mathinsight-backend
 **502 Bad Gateway**
 - 确认容器在运行：`docker ps | grep mathinsight`
 - 确认端口绑定：`curl http://127.0.0.1:5001/api/health`
+- 如果容器反复重启，先检查磁盘是否已满：`df -h /`；日志里的 `disk I/O error` / `No space left on device` 通常意味着根分区写满
+- 清理可回收空间：`sudo docker builder prune -f`，并检查超大容器日志：`sudo find /var/lib/docker/containers -name '*-json.log' -size +512M -exec ls -lh {} +`
 
 **页面 404**
 - 确认 Nginx 配置包含 mathinsight 的 location 块：`sudo nginx -T | grep mathinsight`
