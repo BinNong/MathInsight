@@ -15,6 +15,7 @@ import {
   type ClassroomItem,
   type ClassroomItemKind,
   type ClassroomSummary,
+  type ClassroomWeeklyReport,
 } from '../services/api/classroom'
 import './ClassroomPage.css'
 
@@ -654,12 +655,128 @@ function TeacherAssignments({
   )
 }
 
+function WeeklyReportBlock({ report }: { report: ClassroomWeeklyReport | null }) {
+  if (!report) {
+    return (
+      <div className="classroom-analytics-block classroom-weekly">
+        <h3>本周学情周报</h3>
+        <p className="classroom-empty-inline">正在生成周报数据…</p>
+      </div>
+    )
+  }
+  const { summary, daily, weak_topics, students, range } = report
+  const activeStudents = students.filter((student) => student.attempts > 0)
+  const maxAttempts = Math.max(1, ...daily.map((day) => day.attempts))
+  const deltaAccuracy = summary.accuracy_delta
+  return (
+    <div className="classroom-analytics-block classroom-weekly">
+      <h3>本周学情周报</h3>
+      <p className="classroom-weekly-range">
+        统计区间 {range.start.slice(0, 10)} 至 {range.end.slice(0, 10)} · 最近 {range.days} 天
+      </p>
+      {summary.attempts === 0 ? (
+        <p className="classroom-empty-inline">
+          本周还没有作答记录；学生开始练习后，这里会自动汇总活跃度、正确率与薄弱知识点。
+        </p>
+      ) : (
+        <>
+          <div className="classroom-weekly-chips">
+            <span>
+              本周作答 <strong>{summary.attempts}</strong> 题
+            </span>
+            <span>
+              正确率 <strong>{percent(summary.accuracy)}</strong>
+            </span>
+            <span>
+              活跃学生{' '}
+              <strong>
+                {summary.active_students} / {summary.student_count}
+              </strong>
+            </span>
+            <span>
+              较上周{' '}
+              <strong>
+                {summary.attempts_delta >= 0 ? '+' : ''}
+                {summary.attempts_delta}
+              </strong>{' '}
+              题
+              {deltaAccuracy !== null && (
+                <>
+                  {' '}
+                  · 正确率{' '}
+                  <strong>
+                    {deltaAccuracy >= 0 ? '+' : ''}
+                    {Math.round(deltaAccuracy * 100)}pp
+                  </strong>
+                </>
+              )}
+            </span>
+          </div>
+          <div className="classroom-weekly-bars" aria-label="最近七天作答趋势">
+            {daily.map((day) => (
+              <div
+                key={day.date}
+                className="classroom-weekly-bar-col"
+                title={`${day.date}：${day.attempts} 题，正确率 ${percent(day.accuracy)}`}
+              >
+                <div className="classroom-weekly-bar-track">
+                  <span style={{ height: Math.round((day.attempts / maxAttempts) * 100) + '%' }} />
+                </div>
+                <small>{day.date.slice(5)}</small>
+              </div>
+            ))}
+          </div>
+          <div className="classroom-weekly-grid">
+            <div>
+              <h4>本周薄弱知识点</h4>
+              {weak_topics.length === 0 ? (
+                <p className="classroom-empty-inline">本周暂无正确率偏低的知识点，继续保持。</p>
+              ) : (
+                <div className="classroom-weekly-list">
+                  {weak_topics.map((topic) => (
+                    <div key={topic.id} className="classroom-weekly-student-row">
+                      <span>{topic.label}</span>
+                      <small>
+                        {topic.attempts} 题 · 正确率 {percent(topic.accuracy)}
+                      </small>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div>
+              <h4>本周活跃学生</h4>
+              {activeStudents.length === 0 ? (
+                <p className="classroom-empty-inline">本周还没有学生作答。</p>
+              ) : (
+                <div className="classroom-weekly-list">
+                  {activeStudents.map((student) => (
+                    <div key={student.id} className="classroom-weekly-student-row">
+                      <span>{student.username}</span>
+                      <small>
+                        {student.attempts} 题 · 正确率 {percent(student.accuracy)} · 活跃{' '}
+                        {student.active_days} 天
+                      </small>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function TeacherAnalytics({
   analytics,
+  weeklyReport,
   joinCode,
   onRemoveStudent,
 }: {
   analytics: ClassroomAnalytics | null
+  weeklyReport: ClassroomWeeklyReport | null
   joinCode: string | null
   onRemoveStudent: (studentId: number, username: string) => void
 }) {
@@ -698,6 +815,8 @@ function TeacherAnalytics({
           <strong>{percent(summary.average_accuracy)}</strong>
         </div>
       </div>
+
+      <WeeklyReportBlock report={weeklyReport} />
 
       <div className="classroom-analytics-block">
         <h3>薄弱知识点</h3>
@@ -985,6 +1104,7 @@ function StudentAssignments({ assignments }: { assignments: ClassroomAssignment[
 function ClassroomDetailView({ classId }: { classId: string }) {
   const [detail, setDetail] = useState<ClassroomDetail | null>(null)
   const [analytics, setAnalytics] = useState<ClassroomAnalytics | null>(null)
+  const [weeklyReport, setWeeklyReport] = useState<ClassroomWeeklyReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionError, setActionError] = useState('')
@@ -1009,8 +1129,15 @@ function ClassroomDetailView({ classId }: { classId: string }) {
               setActionError(getApiErrorMessage(err, '学情数据加载失败'))
             }
           }
+          try {
+            const weeklyResponse = await classroomApi.getWeeklyReport(classId)
+            setWeeklyReport(weeklyResponse.data)
+          } catch {
+            if (!silent) setWeeklyReport(null)
+          }
         } else {
           setAnalytics(null)
+          setWeeklyReport(null)
         }
       } catch (err) {
         if (!silent) {
@@ -1222,6 +1349,7 @@ function ClassroomDetailView({ classId }: { classId: string }) {
           />
           <TeacherAnalytics
             analytics={analytics}
+            weeklyReport={weeklyReport}
             joinCode={info.join_code}
             onRemoveStudent={(studentId, username) => void handleRemoveStudent(studentId, username)}
           />

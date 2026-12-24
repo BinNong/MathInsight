@@ -243,6 +243,143 @@ export function dueReviewItems(
   })
 }
 
+export interface LocalAdaptiveItem {
+  q: BankQuestion
+  topicId: string
+  reason: string
+  expectedAccuracy: number
+}
+
+const LOCAL_FAILURE_FACTORS: Record<number, number> = { 1: 0.25, 2: 0.55, 3: 0.85 }
+const LOCAL_NO_PRACTICE_ABILITY = 0.25
+
+function localExpectedAccuracy(ability: number, difficulty: number): number {
+  const factor = LOCAL_FAILURE_FACTORS[difficulty] ?? LOCAL_FAILURE_FACTORS[2]
+  return Math.round(Math.max(0.05, Math.min(0.95, 1 - (1 - ability) * factor)) * 10000) / 10000
+}
+
+function rotateItems<T>(items: T[], offset: number): T[] {
+  if (items.length === 0) return []
+  const shift = ((offset % items.length) + items.length) % items.length
+  return shift === 0 ? [...items] : [...items.slice(shift), ...items.slice(0, shift)]
+}
+
+/**
+ * 自适应练习的本地回退选题：未登录或接口不可用时，
+ * 用本地掌握度（正确率 × 置信度）与题目难度估计正确率，按目标区间选题。
+ * 口径与后端 services/learning_service.py 保持一致，便于离线继续练习。
+ */
+export function adaptiveLocalQuestions(
+  topics: Record<string, TopicProgress>,
+  entries: Record<string, ReviewEntry>,
+  limit = 10,
+  target = 0.8,
+  offset = 0
+): LocalAdaptiveItem[] {
+  const safeLimit = Math.max(1, Math.min(20, Math.floor(limit) || 10))
+  const grouped = new Map<string, BankQuestion[]>()
+  for (const q of QUESTION_BANK) {
+    const list = grouped.get(q.topic)
+    if (list) list.push(q)
+    else grouped.set(q.topic, [q])
+  }
+
+  const stats = new Map<
+    string,
+    { practiced: boolean; score: number; ability: number; wrongIds: Set<string> }
+  >()
+  for (const topicId of grouped.keys()) {
+    const p = topics[topicId]
+    const answered = p?.answered ?? 0
+    if (!p || answered <= 0) {
+      stats.set(topicId, {
+        practiced: false,
+        score: 0,
+        ability: LOCAL_NO_PRACTICE_ABILITY,
+        wrongIds: new Set(),
+      })
+      continue
+    }
+    const rawAccuracy = p.correct / answered
+    const confidence = 1 - Math.exp(-answered / 8)
+    const score = rawAccuracy * confidence * 100
+    stats.set(topicId, {
+      practiced: true,
+      score,
+      ability: Math.max(0.05, Math.min(1, score / 100)),
+      wrongIds: new Set(p.wrong),
+    })
+  }
+
+  const isWrong = (topicId: string, q: BankQuestion) =>
+    (stats.get(topicId)?.wrongIds.has(q.id) ?? false) || entries[q.id]?.streak === 0
+
+  const buckets: Record<number, string[]> = { 0: [], 1: [], 2: [], 3: [] }
+  for (const topicId of [...grouped.keys()].sort()) {
+    const stat = stats.get(topicId)!
+    const bucket = !stat.practiced ? 1 : stat.score < 40 ? 0 : stat.score < 70 ? 2 : 3
+    buckets[bucket].push(topicId)
+  }
+  const orderedTopics = [0, 1, 2, 3].flatMap((bucket) => rotateItems(buckets[bucket], offset))
+
+  const queues = new Map<string, BankQuestion[]>()
+  for (const topicId of orderedTopics) {
+    const stat = stats.get(topicId)!
+    const questions = grouped.get(topicId) ?? []
+    const difficultyOrder = [1, 2, 3].sort((a, b) => {
+      const diff =
+        Math.abs(localExpectedAccuracy(stat.ability, a) - target) -
+        Math.abs(localExpectedAccuracy(stat.ability, b) - target)
+      return diff !== 0 ? diff : a - b
+    })
+    const queue: BankQuestion[] = []
+    for (const difficulty of difficultyOrder) {
+      const band = rotateItems(
+        questions
+          .filter((q) => q.difficulty === difficulty)
+          .sort((a, b) => a.id.localeCompare(b.id)),
+        offset
+      )
+      band.sort((a, b) => {
+        const key = (q: BankQuestion) => (isWrong(topicId, q) ? 0 : entries[q.id] ? 2 : 1)
+        return key(a) - key(b)
+      })
+      queue.push(...band)
+    }
+    queues.set(topicId, queue)
+  }
+
+  const pointers = new Map<string, number>()
+  const items: LocalAdaptiveItem[] = []
+  while (items.length < safeLimit) {
+    let progressed = false
+    for (const topicId of orderedTopics) {
+      if (items.length >= safeLimit) break
+      const queue = queues.get(topicId) ?? []
+      const index = pointers.get(topicId) ?? 0
+      if (index >= queue.length) continue
+      const q = queue[index]
+      pointers.set(topicId, index + 1)
+      const stat = stats.get(topicId)!
+      const wrong = isWrong(topicId, q)
+      let reason = '巩固熟练度'
+      if (wrong) reason = '错题重练'
+      else if (!stat.practiced) reason = '新主题热身'
+      else if (stat.score < 40) reason = '薄弱主题巩固'
+      else if (q.difficulty === 3 || stat.score >= 70) reason = '挑战提升'
+      items.push({
+        q,
+        topicId,
+        reason,
+        expectedAccuracy: localExpectedAccuracy(stat.ability, q.difficulty),
+      })
+      progressed = true
+    }
+    if (!progressed) break
+  }
+  return items
+}
+
 /** 订阅掌握度 topics（供主站组件使用） */
 export function useMasteryTopics(): Record<string, TopicProgress> {
   return useMasteryStore((s) => s.topics)

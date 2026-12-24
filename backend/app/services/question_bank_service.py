@@ -34,6 +34,41 @@ SOLVER_TOPIC_TO_QUIZ = {
 ExcludeArg = Union[str, None, Sequence[str], Iterable[str]]
 
 
+# 题库主题中文名（与前端 world2d/data/questions.ts 的 TOPICS 保持一致），
+# 供掌握度、自适应练习与班级周报展示。
+TOPIC_LABELS: Dict[str, str] = {
+    'limit-calc': '极限计算',
+    'limit-continuity': '连续与间断',
+    'deriv-calc': '求导法则',
+    'deriv-app': '导数应用',
+    'integral-indef': '不定积分',
+    'integral-def': '定积分',
+    'series': '级数初步',
+    'matrix-basics': '矩阵与行列式',
+    'linear-systems': '线性方程组',
+    'eigenvalues': '特征值与特征向量',
+    'probability-basics': '概率基础',
+    'distributions': '随机变量与分布',
+    'central-limit': '中心极限定理',
+    'hypothesis-testing': '假设检验',
+    'integral-app': '定积分的应用',
+    'ode': '微分方程',
+    'fourier-series': '傅里叶级数',
+    'multivariable': '多元函数与极值',
+    'vector-calculus': '向量场与场论',
+    'vector-space': '秩、线性相关性与基维数',
+    'orthogonal-svd': '正交化与奇异值分解',
+    'conditional-probability': '条件概率与贝叶斯',
+    'estimation': '参数估计与置信区间',
+    'regression-anova': '回归与方差分析',
+    'markov-chain': '马尔可夫链',
+    'basic-functions': '函数与初等函数',
+    'trigonometry': '三角函数',
+    'exp-log': '指数与对数',
+    'sequences': '数列',
+}
+
+
 class QuestionBank:
     def __init__(self) -> None:
         self._questions: List[Dict[str, Any]] = []
@@ -61,6 +96,10 @@ class QuestionBank:
             for q in self._questions
             if isinstance(q, dict) and q.get('topic')
         }
+
+    def all_questions(self) -> List[Dict[str, Any]]:
+        """返回题库全部原始题目（只读用途，调用方不修改）。"""
+        return list(self._questions)
 
     def by_topics(self, topics: List[str]) -> List[Dict[str, Any]]:
         wanted = set(topics)

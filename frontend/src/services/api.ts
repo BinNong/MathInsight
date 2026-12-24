@@ -155,11 +155,24 @@ export type {
   HeatmapCell,
   HeatmapTopic,
   ClassroomAnalytics,
+  ClassroomWeeklyReport,
+  WeeklyReportDaily,
+  WeeklyReportTopic,
+  WeeklyReportStudent,
   JoinClassResult,
   CreateAssignmentPayload,
 } from './api/classroom'
 export { classroomApi } from './api/classroom'
-export type { LearningEventKind, LearningEventPayload } from './api/learning'
+export type {
+  LearningEventKind,
+  LearningEventPayload,
+  TopicMasteryEntry,
+  LearningMastery,
+  AdaptiveQuestion,
+  AdaptiveFocusTopic,
+  AdaptivePracticeItem,
+  AdaptivePractice,
+} from './api/learning'
 export { learningApi } from './api/learning'
 
 export { advancedApi } from './api/advanced'

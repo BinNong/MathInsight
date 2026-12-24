@@ -110,6 +110,12 @@ def regenerate_join_code(user, class_id):
     return success_response(classroom_service.regenerate_join_code(user, class_id))
 
 
+@classroom_bp.route('/classes/<int:class_id>/weekly-report', methods=['GET'])
+@classroom_route
+def weekly_report(user, class_id):
+    return success_response(classroom_service.get_weekly_report(user, class_id))
+
+
 @classroom_bp.route('/classes/<int:class_id>/export.csv', methods=['GET'])
 @classroom_route
 def export_csv(user, class_id):

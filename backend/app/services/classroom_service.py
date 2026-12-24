@@ -18,11 +18,11 @@ import json
 import re
 import secrets
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
 
 from app import auth
-from app.services.question_bank_service import get_question_bank
+from app.services.question_bank_service import TOPIC_LABELS, get_question_bank
 
 JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 JOIN_CODE_RE = re.compile(r'^CL-[A-Z0-9]{6}$')
@@ -903,6 +903,230 @@ def get_analytics(user: dict[str, Any], class_id: int) -> dict[str, Any]:
     conn = auth.get_db()
     class_row, role = _require_class_access(conn, class_id, user, manage=True)
     return _build_analytics_payload(conn, class_row, role)
+
+
+WEEKLY_REPORT_DAYS = 7
+WEEKLY_WEAK_MIN_ATTEMPTS = 2
+WEEKLY_WEAK_ACCURACY = 0.7
+
+
+def _event_dt(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def get_weekly_report(
+    user: dict[str, Any],
+    class_id: int,
+    *,
+    days: int = WEEKLY_REPORT_DAYS,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """教师周报：统计最近 N 天班级作答活跃度、正确率趋势与薄弱知识点。
+
+    数据来自 learning_events 的 attempt 事件（按学生加入班级后上报的作答），
+    并与上一周期对比给出作答量与正确率变化；任务完成情况沿用学情看板口径。
+    """
+    conn = auth.get_db()
+    class_row, role = _require_class_access(conn, class_id, user, manage=True)
+    days = max(1, min(31, int(days)))
+    end = now or datetime.now(timezone.utc)
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    end = end.astimezone(timezone.utc)
+    today = end.date()
+    start_day = today - timedelta(days=days - 1)
+    start = datetime.combine(start_day, time.min, tzinfo=timezone.utc)
+    prev_start = start - timedelta(days=days)
+
+    student_rows = conn.execute(
+        """
+        SELECT u.id AS user_id, u.username
+          FROM class_members cm
+          JOIN users u ON u.id = cm.user_id
+         WHERE cm.class_id = ? AND cm.role = 'student'
+         ORDER BY u.username ASC, u.id ASC
+        """,
+        (class_id,),
+    ).fetchall()
+    students_by_id = {int(row['user_id']): str(row['username']) for row in student_rows}
+
+    events: list[tuple[int, str | None, bool, datetime]] = []
+    if students_by_id:
+        placeholders = ','.join('?' for _ in students_by_id)
+        lower_bound = (prev_start - timedelta(days=1)).isoformat(timespec='seconds')
+        rows = conn.execute(
+            'SELECT user_id, topic_id, correct, created_at FROM learning_events '
+            f"WHERE kind = 'attempt' AND created_at >= ? AND user_id IN ({placeholders}) "
+            'ORDER BY created_at ASC, id ASC',
+            [lower_bound, *students_by_id.keys()],
+        ).fetchall()
+        for row in rows:
+            created = _event_dt(row['created_at'])
+            if created is None or created < prev_start:
+                continue
+            events.append(
+                (int(row['user_id']), row['topic_id'], bool(row['correct']), created)
+            )
+
+    daily_map: dict[Any, dict[str, Any]] = {}
+    for offset in range(days):
+        day = start_day + timedelta(days=offset)
+        daily_map[day] = {'attempts': 0, 'correct': 0, 'students': set()}
+
+    topic_stats: dict[str, dict[str, Any]] = {}
+    student_stats: dict[int, dict[str, Any]] = {
+        user_id: {
+            'id': user_id,
+            'username': username,
+            'attempts': 0,
+            'correct': 0,
+            'active_days': set(),
+            'last_active_at': None,
+        }
+        for user_id, username in students_by_id.items()
+    }
+    current_attempts = 0
+    current_correct = 0
+    prev_attempts = 0
+    prev_correct = 0
+    active_students: set[int] = set()
+    for user_id, topic_id, correct, created in events:
+        if created < start:
+            if prev_start <= created < start:
+                prev_attempts += 1
+                prev_correct += 1 if correct else 0
+            continue
+        if created > end:
+            continue
+        current_attempts += 1
+        current_correct += 1 if correct else 0
+        active_students.add(user_id)
+        day = created.date()
+        bucket = daily_map.get(day)
+        if bucket is not None:
+            bucket['attempts'] += 1
+            bucket['correct'] += 1 if correct else 0
+            bucket['students'].add(user_id)
+        entry = student_stats.get(user_id)
+        if entry is not None:
+            entry['attempts'] += 1
+            entry['correct'] += 1 if correct else 0
+            entry['active_days'].add(day)
+            entry['last_active_at'] = created.isoformat(timespec='seconds')
+        if topic_id:
+            stat = topic_stats.setdefault(
+                topic_id,
+                {
+                    'id': topic_id,
+                    'label': TOPIC_LABELS.get(topic_id, topic_id),
+                    'attempts': 0,
+                    'correct': 0,
+                },
+            )
+            stat['attempts'] += 1
+            stat['correct'] += 1 if correct else 0
+
+    daily: list[dict[str, Any]] = []
+    for offset in range(days):
+        day = start_day + timedelta(days=offset)
+        bucket = daily_map[day]
+        attempts = int(bucket['attempts'])
+        correct_count = int(bucket['correct'])
+        daily.append(
+            {
+                'date': day.isoformat(),
+                'attempts': attempts,
+                'correct': correct_count,
+                'accuracy': round(correct_count / attempts, 4) if attempts else None,
+                'active_students': len(bucket['students']),
+            }
+        )
+
+    topics: list[dict[str, Any]] = []
+    for stat in topic_stats.values():
+        attempts = int(stat['attempts'])
+        correct_count = int(stat['correct'])
+        topics.append(
+            {
+                'id': stat['id'],
+                'label': stat['label'],
+                'attempts': attempts,
+                'correct': correct_count,
+                'accuracy': round(correct_count / attempts, 4) if attempts else None,
+            }
+        )
+    topics.sort(
+        key=lambda item: (
+            -item['attempts'],
+            item['accuracy'] if item['accuracy'] is not None else 1.0,
+            item['id'],
+        )
+    )
+    weak_topics = [
+        item
+        for item in topics
+        if item['attempts'] >= WEEKLY_WEAK_MIN_ATTEMPTS
+        and item['accuracy'] is not None
+        and item['accuracy'] < WEEKLY_WEAK_ACCURACY
+    ]
+    weak_topics.sort(key=lambda item: (item['accuracy'], -item['attempts']))
+
+    students: list[dict[str, Any]] = []
+    for entry in student_stats.values():
+        attempts = int(entry['attempts'])
+        correct_count = int(entry['correct'])
+        students.append(
+            {
+                'id': entry['id'],
+                'username': entry['username'],
+                'attempts': attempts,
+                'correct': correct_count,
+                'accuracy': round(correct_count / attempts, 4) if attempts else None,
+                'active_days': len(entry['active_days']),
+                'last_active_at': entry['last_active_at'],
+            }
+        )
+    students.sort(key=lambda item: (-item['attempts'], item['username']))
+
+    current_accuracy = round(current_correct / current_attempts, 4) if current_attempts else None
+    prev_accuracy = round(prev_correct / prev_attempts, 4) if prev_attempts else None
+    analytics = _build_analytics_payload(conn, class_row, role)
+    return {
+        'class': _class_summary(conn, class_row, role),
+        'role': role,
+        'range': {
+            'start': start.isoformat(timespec='seconds'),
+            'end': end.isoformat(timespec='seconds'),
+            'days': days,
+        },
+        'summary': {
+            'student_count': len(students_by_id),
+            'active_students': len(active_students),
+            'attempts': current_attempts,
+            'correct': current_correct,
+            'accuracy': current_accuracy,
+            'prev_attempts': prev_attempts,
+            'prev_accuracy': prev_accuracy,
+            'attempts_delta': current_attempts - prev_attempts,
+            'accuracy_delta': round(current_accuracy - prev_accuracy, 4)
+            if current_accuracy is not None and prev_accuracy is not None
+            else None,
+        },
+        'daily': daily,
+        'topics': topics,
+        'weak_topics': weak_topics[:5],
+        'students': students,
+        'assignments': analytics['assignments'],
+        'generated_at': end.isoformat(timespec='seconds'),
+    }
 
 
 def _csv_safe(value: Any) -> str:

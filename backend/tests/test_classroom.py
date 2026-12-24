@@ -2,6 +2,7 @@
 import json
 import re
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -675,4 +676,127 @@ class TestBaselineAndGovernance:
         ).get_json()['data']['assignments'][0]
         assert detail['progress']['items'][0]['value'] == 0
         assert detail['progress']['items'][0]['completed'] is False
+
+
+class TestWeeklyReport:
+    def test_weekly_report_summary_trend_and_permissions(self, app, client):
+        teacher_headers, teacher = _register(app, client, 'weekly_teacher')
+        student1_headers, student1 = _register(app, client, 'weekly_stu1')
+        student2_headers, student2 = _register(app, client, 'weekly_stu2')
+        outsider_headers, _ = _register(app, client, 'weekly_outsider')
+        created = _create_class(client, teacher_headers, name='周报统计班')
+        class_id = created['id']
+        assert _join(client, student1_headers, created['join_code']).status_code == 200
+        assert _join(client, student2_headers, created['join_code']).status_code == 200
+        url = f'/api/classroom/classes/{class_id}/weekly-report'
+
+        assert app.test_client().get(url).status_code == 401
+        assert client.get(url, headers=student1_headers).status_code == 403
+        assert client.get(url, headers=outsider_headers).status_code == 403
+
+        now = datetime.now(timezone.utc)
+        events = [
+            # 最近 7 天：共 5 题，答对 3 题；deriv-calc 2 题全错
+            (student1['id'], 'limit-calc', 'lc-1', 1, now - timedelta(days=1)),
+            (student1['id'], 'limit-calc', 'lc-2', 1, now - timedelta(days=2)),
+            (student1['id'], 'deriv-calc', 'dc-1', 0, now - timedelta(days=3)),
+            (student1['id'], 'deriv-calc', 'dc-2', 0, now - timedelta(days=4)),
+            (student2['id'], 'limit-calc', 'lc-3', 1, now - timedelta(days=5)),
+            # 上一周期：共 2 题，答对 1 题
+            (student1['id'], 'limit-calc', 'lc-4', 1, now - timedelta(days=9)),
+            (student2['id'], 'limit-calc', 'lc-5', 0, now - timedelta(days=10)),
+            # 更早：只应出现在 30 天窗口中
+            (student1['id'], 'limit-calc', 'lc-6', 0, now - timedelta(days=20)),
+        ]
+        with app.app_context():
+            conn = auth.get_db()
+            conn.executemany(
+                'INSERT INTO learning_events '
+                '(user_id, kind, topic_id, ref_id, correct, source, created_at) '
+                "VALUES (?, 'attempt', ?, ?, ?, 'practice', ?)",
+                [
+                    (user_id, topic_id, ref_id, correct, timestamp.isoformat(timespec='seconds'))
+                    for user_id, topic_id, ref_id, correct, timestamp in events
+                ],
+            )
+            conn.commit()
+
+        response = client.get(url, headers=teacher_headers)
+        assert response.status_code == 200, response.get_json()
+        data = response.get_json()['data']
+        assert data['class']['id'] == class_id
+        assert data['range']['days'] == 7
+        summary = data['summary']
+        assert summary['student_count'] == 2
+        assert summary['active_students'] == 2
+        assert summary['attempts'] == 5
+        assert summary['correct'] == 3
+        assert summary['accuracy'] == pytest.approx(0.6)
+        assert summary['prev_attempts'] == 2
+        assert summary['prev_accuracy'] == pytest.approx(0.5)
+        assert summary['attempts_delta'] == 3
+        assert summary['accuracy_delta'] == pytest.approx(0.1)
+
+        daily = data['daily']
+        assert len(daily) == 7
+        assert sum(day['attempts'] for day in daily) == 5
+        assert sum(day['correct'] for day in daily) == 3
+        assert daily[-1]['date'] == now.date().isoformat()
+        for day in daily:
+            assert day['active_students'] >= 0
+            if day['attempts'] == 0:
+                assert day['accuracy'] is None
+            else:
+                assert day['accuracy'] == pytest.approx(day['correct'] / day['attempts'])
+
+        topics = {item['id']: item for item in data['topics']}
+        assert topics['limit-calc']['attempts'] == 3
+        assert topics['limit-calc']['accuracy'] == pytest.approx(1.0)
+        assert topics['deriv-calc']['attempts'] == 2
+        assert topics['deriv-calc']['accuracy'] == 0.0
+        assert topics['deriv-calc']['label'] == '求导法则'
+        assert topics['limit-calc']['label'] == '极限计算'
+        assert [item['id'] for item in data['weak_topics']] == ['deriv-calc']
+
+        students = {item['username']: item for item in data['students']}
+        student1_row = students['weekly_stu1']
+        assert student1_row['attempts'] == 4
+        assert student1_row['correct'] == 2
+        assert student1_row['accuracy'] == pytest.approx(0.5)
+        assert student1_row['active_days'] == 4
+        assert student1_row['last_active_at'] is not None
+        student2_row = students['weekly_stu2']
+        assert student2_row['attempts'] == 1
+        assert student2_row['accuracy'] == pytest.approx(1.0)
+        assert student2_row['active_days'] == 1
+        assert isinstance(data['assignments'], list)
+
+        # 服务层支持注入统计窗口：30 天窗口会把 20 天前的作答也统计进来
+        with app.app_context():
+            teacher_user = auth.user_by_id(teacher['id'])
+            report_30 = classroom_service.get_weekly_report(
+                teacher_user, class_id, days=30, now=now
+            )
+        assert report_30['range']['days'] == 30
+        assert report_30['summary']['attempts'] == 8
+        assert report_30['summary']['correct'] == 4
+        assert report_30['summary']['prev_attempts'] == 0
+        assert report_30['summary']['prev_accuracy'] is None
+        assert report_30['summary']['accuracy_delta'] is None
+        assert len(report_30['daily']) == 30
+
+    def test_weekly_report_empty_class(self, app, client):
+        teacher_headers, _ = _register(app, client, 'weekly_teacher2')
+        created = _create_class(client, teacher_headers, name='空白周报班')
+        url = f"/api/classroom/classes/{created['id']}/weekly-report"
+        response = client.get(url, headers=teacher_headers)
+        assert response.status_code == 200, response.get_json()
+        data = response.get_json()['data']
+        assert data['summary']['student_count'] == 0
+        assert data['summary']['attempts'] == 0
+        assert data['summary']['accuracy'] is None
+        assert data['students'] == []
+        assert data['topics'] == []
+        assert data['weak_topics'] == []
+        assert [day['attempts'] for day in data['daily']] == [0] * 7
 

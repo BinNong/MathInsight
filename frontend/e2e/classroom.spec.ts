@@ -127,6 +127,27 @@ test.describe('班级教学', () => {
       ).toContainText('已完成')
       await expect(studentPage.getByText('已作答 3 / 2 题 · 正确率 100%')).toBeVisible()
       await expect(studentPage.getByText('已打开实验模块')).toBeVisible()
+
+      // 上报一条作答事件，供教师周报统计
+      const eventStatus = await studentPage.evaluate(async () => {
+        const response = await fetch('/mathinsight/api/learning/events', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            events: [
+              {
+                kind: 'attempt',
+                topic_id: 'limit-calc',
+                ref_id: 'lc-1',
+                correct: true,
+                source: 'practice',
+              },
+            ],
+          }),
+        })
+        return response.status
+      })
+      expect(eventStatus).toBe(201)
     } finally {
       await studentContext.close()
     }
@@ -134,6 +155,12 @@ test.describe('班级教学', () => {
     // 教师刷新学情看板
     await page.getByRole('button', { name: '刷新数据' }).click()
     await expect(page.getByRole('heading', { name: '班级掌握情况' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '本周学情周报' })).toBeVisible()
+    await expect(page.locator('.classroom-weekly-chips')).toContainText('本周作答')
+    await expect(page.locator('.classroom-weekly-chips strong').first()).toHaveText('1')
+    await expect(
+      page.locator('.classroom-weekly-student-row').filter({ hasText: studentName })
+    ).toContainText('1 题')
     await expect(page.locator('.classroom-stat-card').filter({ hasText: '学生数' })).toContainText(
       '1'
     )

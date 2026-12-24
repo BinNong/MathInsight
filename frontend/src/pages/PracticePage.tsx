@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
 import QuestionExplanation, { type RichQuestion } from '../components/QuestionExplanation'
@@ -15,12 +15,15 @@ import { useStudyLogStore } from '../stores/studyLogStore'
 import {
   TOPIC_EXTRA_ROUTES,
   TOPIC_ROUTES,
+  adaptiveLocalQuestions,
   dueReviewItems,
   topicMastery,
   useMasteryTopics,
   type ConceptMastery,
 } from '../services/learning'
 import { recordAttemptEvent } from '../services/learningEvents'
+import { useAuthStore } from '../stores/authStore'
+import { learningApi, type AdaptivePractice } from '../services/api/learning'
 import './PracticePage.css'
 
 const DIFFICULTY_LABEL = ['', '基础', '进阶', '挑战']
@@ -36,10 +39,21 @@ const SUBJECT_GROUPS = [
   { id: 'probability', name: '概率统计', halls: ['probability'] },
 ] as const
 
+type PracticeMode = 'normal' | 'review' | 'adaptive'
+
+interface PracticeEntry {
+  q: BankQuestion
+  topicId: string
+  reason?: string
+  expectedAccuracy?: number
+}
+
 export default function PracticePage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const mode = params.get('mode') === 'review' ? 'review' : 'normal'
+  const rawMode = params.get('mode')
+  const mode: PracticeMode =
+    rawMode === 'review' ? 'review' : rawMode === 'adaptive' ? 'adaptive' : 'normal'
   const topicId = params.get('topic') || TOPICS[0].id
   const topics = useMasteryTopics()
   const record = useMasteryStore((s) => s.record)
@@ -50,21 +64,92 @@ export default function PracticePage() {
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [picked, setPicked] = useState<number | null>(null)
   // 答过的题冻结显示：复习模式下答对会立刻移出队列，避免反馈跳到别的题
-  const [answered, setAnswered] = useState<{ q: BankQuestion; topicId: string } | null>(null)
+  const [answered, setAnswered] = useState<PracticeEntry | null>(null)
   const [session, setSession] = useState({ answered: 0, correct: 0 })
+  const [adaptive, setAdaptive] = useState<AdaptivePractice | null>(null)
+  const [adaptiveLoading, setAdaptiveLoading] = useState(false)
+  const [adaptiveOffset, setAdaptiveOffset] = useState(0)
+  const token = useAuthStore((s) => s.token)
 
   const topic = TOPICS.find((t) => t.id === topicId) || TOPICS[0]
 
   // 复习模式：错题 + 已作答且到期题，跨全部知识点
   const reviewQueue = useMemo(() => dueReviewItems(topics, reviewEntries), [topics, reviewEntries])
 
-  const questions: Array<{ q: BankQuestion; topicId: string }> = useMemo(
-    () =>
-      mode === 'review'
-        ? reviewQueue
-        : QUESTION_BANK.filter((q) => q.topic === topic.id).map((q) => ({ q, topicId: q.topic })),
-    [mode, reviewQueue, topic.id]
-  )
+  useEffect(() => {
+    if (mode !== 'adaptive') return
+    let cancelled = false
+    setAdaptiveLoading(true)
+    const loadAdaptive = async () => {
+      try {
+        if (!token) throw new Error('offline')
+        const data = await learningApi.getAdaptive({
+          limit: 10,
+          target: 0.8,
+          offset: adaptiveOffset,
+        })
+        if (cancelled) return
+        setAdaptive(data)
+        setCurrentId(null)
+        setPicked(null)
+        setAnswered(null)
+        return
+      } catch {
+        // 未登录或接口不可用时，回退到本地掌握度选题
+      }
+      if (cancelled) return
+      const local = adaptiveLocalQuestions(
+        useMasteryStore.getState().topics,
+        useReviewStore.getState().entries,
+        10,
+        0.8,
+        adaptiveOffset
+      )
+      setAdaptive({
+        target_accuracy: 0.8,
+        target_band: [0.75, 0.85],
+        limit: 10,
+        offset: adaptiveOffset,
+        focus_topics: [],
+        items: local.map((item) => ({
+          id: item.q.id,
+          topic: item.topicId,
+          topic_label: TOPICS.find((t) => t.id === item.topicId)?.name ?? item.topicId,
+          difficulty: item.q.difficulty,
+          expected_accuracy: item.expectedAccuracy,
+          reason: item.reason,
+          question: item.q,
+        })),
+        generated_at: new Date().toISOString(),
+        source: 'local',
+      })
+      setCurrentId(null)
+      setPicked(null)
+      setAnswered(null)
+    }
+    void loadAdaptive().finally(() => {
+      if (!cancelled) setAdaptiveLoading(false)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [mode, adaptiveOffset, token])
+
+  const questions: PracticeEntry[] = useMemo(() => {
+    if (mode === 'review') return reviewQueue.map(({ q, topicId }) => ({ q, topicId }))
+    if (mode === 'adaptive') {
+      return (adaptive?.items ?? []).map((item) => ({
+        q: item.question as BankQuestion,
+        topicId: item.topic,
+        reason: item.reason,
+        expectedAccuracy: item.expected_accuracy,
+      }))
+    }
+    return QUESTION_BANK.filter((q) => q.topic === topic.id).map((q) => ({
+      q,
+      topicId: q.topic,
+    }))
+  }, [mode, reviewQueue, topic.id, adaptive])
   const queueCurrent = questions.find((it) => it.q.id === currentId) || questions[0]
   // 答题后冻结题目，防止复习模式下该题移出队列导致反馈错位
   const current = picked !== null && answered ? answered : queueCurrent
@@ -82,15 +167,23 @@ export default function PracticePage() {
     setSession({ answered: 0, correct: 0 })
   }
 
-  const switchMode = (nextMode: 'normal' | 'review') => {
+  const switchMode = (nextMode: PracticeMode) => {
     const next = new URLSearchParams(params)
     if (nextMode === 'review') next.set('mode', 'review')
+    else if (nextMode === 'adaptive') next.set('mode', 'adaptive')
     else next.delete('mode')
     setParams(next)
     setCurrentId(null)
     setPicked(null)
     setAnswered(null)
     setSession({ answered: 0, correct: 0 })
+  }
+
+  const refreshAdaptive = () => {
+    setCurrentId(null)
+    setPicked(null)
+    setAnswered(null)
+    setAdaptiveOffset((value) => value + 1)
   }
 
   const answer = (index: number) => {
@@ -101,7 +194,7 @@ export default function PracticePage() {
       current.topicId,
       current.q.id,
       correct,
-      mode === 'review' ? 'review' : 'practice'
+      mode === 'review' ? 'review' : mode === 'adaptive' ? 'adaptive' : 'practice'
     )
     reviewRecord(current.q.id, correct)
     logAnswer(correct)
@@ -145,6 +238,8 @@ export default function PracticePage() {
     })
   }
   const reviewDue = reviewQueue.length
+  const targetLow = Math.round((adaptive?.target_band[0] ?? 0.75) * 100)
+  const targetHigh = Math.round((adaptive?.target_band[1] ?? 0.85) * 100)
   const wrongCount = useMemo(
     () => Object.values(topics).reduce((sum, p) => sum + p.wrong.length, 0),
     [topics]
@@ -172,6 +267,15 @@ export default function PracticePage() {
         <button
           type="button"
           role="tab"
+          aria-selected={mode === 'adaptive'}
+          className={`practice-mode-btn${mode === 'adaptive' ? ' active' : ''}`}
+          onClick={() => switchMode('adaptive')}
+        >
+          自适应练习
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={mode === 'review'}
           className={`practice-mode-btn${mode === 'review' ? ' active' : ''}`}
           onClick={() => switchMode('review')}
@@ -180,7 +284,25 @@ export default function PracticePage() {
         </button>
       </div>
 
-      {mode === 'normal' ? (
+      {mode === 'adaptive' ? (
+        <div className="practice-adaptive-hint">
+          <p>
+            {`按你的掌握度与题目难度动态组题，目标正确率 ${targetLow}%–${targetHigh}%`}
+            {adaptive && adaptive.focus_topics.length > 0 && (
+              <> · 重点：{adaptive.focus_topics.map((topic) => topic.label).join('、')}</>
+            )}
+            {adaptive?.source === 'local' && <> · 离线模式（基于本机记录）</>}
+          </p>
+          <button
+            type="button"
+            className="practice-adaptive-refresh"
+            onClick={refreshAdaptive}
+            disabled={adaptiveLoading}
+          >
+            {adaptiveLoading ? '正在选题…' : '换一组题'}
+          </button>
+        </div>
+      ) : mode === 'normal' ? (
         <div className="practice-topics" role="tablist" aria-label="知识点">
           {SUBJECT_GROUPS.map((group) => (
             <div className="practice-topic-group" key={group.id}>
@@ -217,8 +339,16 @@ export default function PracticePage() {
         <section className="practice-card">
           <div className="practice-card-head">
             <div>
-              <h2>{mode === 'review' ? '错题复习' : topic.name}</h2>
-              <p>{mode === 'review' ? '温故而知新，把错题变成真正掌握的知识' : topic.desc}</p>
+              <h2>
+                {mode === 'review' ? '错题复习' : mode === 'adaptive' ? '自适应练习' : topic.name}
+              </h2>
+              <p>
+                {mode === 'review'
+                  ? '温故而知新，把错题变成真正掌握的知识'
+                  : mode === 'adaptive'
+                    ? '把每次练习放在最需要的知识点与难度上'
+                    : topic.desc}
+              </p>
               {mode === 'normal' && (TOPIC_ROUTES[topic.id] || TOPIC_EXTRA_ROUTES[topic.id]) && (
                 <div className="practice-viz-links">
                   {TOPIC_ROUTES[topic.id] && (
@@ -235,14 +365,22 @@ export default function PracticePage() {
               )}
             </div>
             <div className="practice-mastery">
-              <span>{mode === 'review' ? '待复习' : '掌握度'}</span>
+              <span>
+                {mode === 'review' ? '待复习' : mode === 'adaptive' ? '目标正确率' : '掌握度'}
+              </span>
               <strong>
-                {mode === 'review' ? `${reviewDue} 题` : MASTERY_LABEL[mastery.level]}
+                {mode === 'review'
+                  ? `${reviewDue} 题`
+                  : mode === 'adaptive'
+                    ? `${Math.round((adaptive?.target_accuracy ?? 0.8) * 100)}%`
+                    : MASTERY_LABEL[mastery.level]}
               </strong>
               <small>
                 {mode === 'review'
                   ? `累计错题 ${wrongCount} 道`
-                  : `${mastery.correct}/${mastery.answered} 正确 · ${mastery.wrong} 道错题`}
+                  : mode === 'adaptive'
+                    ? `共 ${questions.length} 题${adaptive?.source === 'local' ? ' · 本地' : ''}`
+                    : `${mastery.correct}/${mastery.answered} 正确 · ${mastery.wrong} 道错题`}
               </small>
             </div>
           </div>
@@ -252,8 +390,14 @@ export default function PracticePage() {
               <div className="practice-q-meta">
                 <span className="practice-q-id">{current.q.id}</span>
                 <span>难度 {DIFFICULTY_LABEL[current.q.difficulty]}</span>
+                {mode === 'adaptive' && current.reason && (
+                  <span className="practice-q-reason">{current.reason}</span>
+                )}
+                {mode === 'adaptive' && current.expectedAccuracy !== undefined && (
+                  <span>预计正确率 {Math.round(current.expectedAccuracy * 100)}%</span>
+                )}
                 <span>
-                  {mode === 'review' ? TOPICS.find((t) => t.id === current.topicId)?.name : ''}
+                  {mode !== 'normal' ? TOPICS.find((t) => t.id === current.topicId)?.name : ''}
                 </span>
                 <span>
                   第 {questions.findIndex((it) => it.q.id === current.q.id) + 1} /{' '}
@@ -337,9 +481,13 @@ export default function PracticePage() {
               <p>
                 {mode === 'review'
                   ? '太棒了，当前没有需要复习的题目！'
-                  : '这个知识点暂时没有题目。'}
+                  : mode === 'adaptive'
+                    ? adaptiveLoading
+                      ? '正在根据你的掌握度生成自适应练习…'
+                      : '暂时没有可推荐的题目，先去做知识点练习吧。'
+                    : '这个知识点暂时没有题目。'}
               </p>
-              {mode === 'review' && (
+              {mode !== 'normal' && !adaptiveLoading && (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -366,9 +514,11 @@ export default function PracticePage() {
             )}
           </div>
           <div className="practice-side-card">
-            <h3>{mode === 'review' ? '复习队列' : '题目列表'}</h3>
+            <h3>
+              {mode === 'review' ? '复习队列' : mode === 'adaptive' ? '推荐题目' : '题目列表'}
+            </h3>
             <div className="practice-q-list">
-              {questions.map(({ q }) => {
+              {questions.map(({ q, reason }) => {
                 const wrong = Object.values(topics).some((p) => p.wrong.includes(q.id))
                 const active = q.id === current?.q.id
                 const entry = reviewEntries[q.id]
@@ -385,9 +535,11 @@ export default function PracticePage() {
                   >
                     <span>{q.id}</span>
                     <small>
-                      {entry
-                        ? `Lv${entry.streak} · ${formatDueAt(entry.dueAt)}`
-                        : `难度 ${q.difficulty}`}
+                      {mode === 'adaptive' && reason
+                        ? reason
+                        : entry
+                          ? `Lv${entry.streak} · ${formatDueAt(entry.dueAt)}`
+                          : `难度 ${q.difficulty}`}
                     </small>
                   </button>
                 )

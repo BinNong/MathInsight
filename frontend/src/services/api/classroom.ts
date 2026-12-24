@@ -107,6 +107,58 @@ export interface ClassroomAnalytics {
   }[]
 }
 
+export interface WeeklyReportDaily {
+  date: string
+  attempts: number
+  correct: number
+  accuracy: number | null
+  active_students: number
+}
+
+export interface WeeklyReportTopic {
+  id: string
+  label: string
+  attempts: number
+  correct: number
+  accuracy: number | null
+}
+
+export interface WeeklyReportStudent {
+  id: number
+  username: string
+  attempts: number
+  correct: number
+  accuracy: number | null
+  active_days: number
+  last_active_at: string | null
+}
+
+export interface ClassroomWeeklyReport {
+  class: ClassroomSummary
+  range: {
+    start: string
+    end: string
+    days: number
+  }
+  summary: {
+    student_count: number
+    active_students: number
+    attempts: number
+    correct: number
+    accuracy: number | null
+    prev_attempts: number
+    prev_accuracy: number | null
+    attempts_delta: number
+    accuracy_delta: number | null
+  }
+  daily: WeeklyReportDaily[]
+  topics: WeeklyReportTopic[]
+  weak_topics: WeeklyReportTopic[]
+  students: WeeklyReportStudent[]
+  assignments: ClassroomAssignmentSummary[]
+  generated_at: string
+}
+
 export interface JoinClassResult {
   class: ClassroomSummary
   already_member: boolean
@@ -153,6 +205,11 @@ export const classroomApi = {
 
   async getAnalytics(classId: number | string): Promise<ApiEnvelope<ClassroomAnalytics>> {
     const response = await client.get(`${API_BASE}/classes/${classId}/analytics`)
+    return response.data
+  },
+
+  async getWeeklyReport(classId: number | string): Promise<ApiEnvelope<ClassroomWeeklyReport>> {
+    const response = await client.get(`${API_BASE}/classes/${classId}/weekly-report`)
     return response.data
   },
 

@@ -155,6 +155,7 @@ backend/app/
 | M17 | Animated mathematical specimens on every module card | Learning Hub | ✅ Done |
 | M18 | Classroom teaching: classes, assignments, baseline-based completion, governance, auto-refresh, analytics dashboard & CSV export | Classroom | ✅ Done |
 | M19 | Learning events: batch attempt/visit event API and client reporting foundation | Learning Analytics | ✅ Done |
+| M20 | Mastery model (difficulty-weighted, time-decayed, confidence), adaptive practice, classroom weekly report | Learning Analytics | ✅ Done |
 
 ## API Endpoints
 

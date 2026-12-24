@@ -3,6 +3,7 @@ import {
   CONCEPT_TOPICS,
   TOPIC_CONCEPTS,
   TOPIC_ROUTES,
+  adaptiveLocalQuestions,
   conceptMastery,
   dueReviewItems,
   topicMastery,
@@ -117,5 +118,39 @@ describe('今日复习队列', () => {
     expect(due).toEqual(expect.arrayContaining([q1.id, q2.id, q3.id]))
     expect(due).not.toContain(q4.id)
     expect(due).toHaveLength(3)
+  })
+})
+
+describe('自适应练习本地选题', () => {
+  it('未作答时按目标正确率选择基础题并保证主题覆盖', () => {
+    const items = adaptiveLocalQuestions({}, {}, 5, 0.8)
+    expect(items).toHaveLength(5)
+    expect(new Set(items.map((item) => item.q.id)).size).toBe(5)
+    expect(new Set(items.map((item) => item.topicId)).size).toBe(5)
+    for (const item of items) {
+      expect(item.q.difficulty).toBe(1)
+      expect(item.expectedAccuracy).toBeCloseTo(0.8125, 4)
+      expect(item.reason).toBe('新主题热身')
+    }
+  })
+
+  it('优先薄弱主题并重练错题', () => {
+    const target = QUESTION_BANK.find((q) => q.topic === 'limit-calc' && q.difficulty === 1)!
+    const topics: Record<string, TopicProgress> = {
+      'limit-calc': { answered: 1, correct: 0, wrong: [target.id] },
+    }
+    const items = adaptiveLocalQuestions(topics, {}, 3, 0.8)
+    expect(items[0].q.id).toBe(target.id)
+    expect(items[0].topicId).toBe('limit-calc')
+    expect(items[0].reason).toBe('错题重练')
+    expect(items[0].expectedAccuracy).toBeGreaterThanOrEqual(0.75)
+    expect(items[0].expectedAccuracy).toBeLessThanOrEqual(0.85)
+  })
+
+  it('offset 轮转更换选题目录且 limit 有上限', () => {
+    const first = adaptiveLocalQuestions({}, {}, 5, 0.8, 0).map((item) => item.q.id)
+    const second = adaptiveLocalQuestions({}, {}, 5, 0.8, 1).map((item) => item.q.id)
+    expect(second).not.toEqual(first)
+    expect(adaptiveLocalQuestions({}, {}, 99, 0.8)).toHaveLength(20)
   })
 })

@@ -30,3 +30,24 @@ def learning_route(view):
 def record_events(user):
     data = request.get_json(silent=True)
     return success_response(learning_service.record_events(user, data), 201)
+
+
+@learning_bp.route('/mastery', methods=['GET'])
+@rate_limit(60, 60, scope='learning.mastery')
+@learning_route
+def mastery(user):
+    return success_response(learning_service.get_mastery(user))
+
+
+@learning_bp.route('/adaptive', methods=['GET'])
+@rate_limit(60, 60, scope='learning.adaptive')
+@learning_route
+def adaptive_practice(user):
+    return success_response(
+        learning_service.get_adaptive(
+            user,
+            limit=request.args.get('limit'),
+            target=request.args.get('target'),
+            offset=request.args.get('offset'),
+        )
+    )

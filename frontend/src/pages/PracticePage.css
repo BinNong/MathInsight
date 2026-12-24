@@ -712,3 +712,59 @@
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
+
+/* ---------- 自适应练习 ---------- */
+
+.practice-adaptive-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid rgba(29, 158, 117, 0.24);
+  border-left: 3px solid #1d9e75;
+  border-radius: var(--radius-md);
+  background: rgba(29, 158, 117, 0.06);
+  color: var(--ink-2);
+  font-family: var(--font-serif);
+  font-size: 0.875rem;
+  line-height: 1.8;
+}
+
+.practice-adaptive-hint p {
+  flex: 1 1 320px;
+  margin: 0;
+}
+
+.practice-adaptive-refresh {
+  padding: 0.375rem 0.875rem;
+  border: 1px solid rgba(29, 158, 117, 0.35);
+  border-radius: var(--radius-pill);
+  background: var(--paper-card);
+  color: #0f6e56;
+  font-family: var(--font-serif);
+  font-size: 0.8125rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--transition-base);
+}
+
+.practice-adaptive-refresh:hover:not(:disabled) {
+  background: rgba(29, 158, 117, 0.1);
+}
+
+.practice-adaptive-refresh:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.practice-q-reason {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(29, 158, 117, 0.12);
+  color: #0f6e56;
+  font-size: 0.75rem;
+  font-weight: 600;
+}

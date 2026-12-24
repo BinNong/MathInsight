@@ -9,9 +9,17 @@ test.describe('题库练习与学生模型', () => {
     // 隔离云端同步：这些测试断言绝对计数，需阻止登录后拉取历史掌握度
     await page.route('**/api/auth/progress', async (route) => {
       if (route.request().method() === 'GET') {
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: null }) })
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, data: null }),
+        })
       } else {
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: {} }) })
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: true, data: {} }),
+        })
       }
     })
     // 清空掌握度与复习计划，保证每项测试从零开始
@@ -32,7 +40,9 @@ test.describe('题库练习与学生模型', () => {
     await page.locator('.practice-option').nth(0).click()
     await expect(page.getByText('回答有误')).toBeVisible()
     // 解析区现在包含结论、思路、公式、分步过程与易错点，断言结论那一段有内容
-    await expect(page.locator('.practice-feedback .question-explanation-conclusion')).not.toBeEmpty()
+    await expect(
+      page.locator('.practice-feedback .question-explanation-conclusion')
+    ).not.toBeEmpty()
 
     const mastery = await page.evaluate(() =>
       JSON.parse(localStorage.getItem('mathinsight-calc-mastery') || '{}')
@@ -89,5 +99,51 @@ test.describe('题库练习与学生模型', () => {
     await toggle.check()
     await expect(toggle).toBeChecked()
     await expect(page.getByText('初窥')).toBeVisible()
+  })
+
+  test('自适应练习从后端按目标正确率获取题目并展示理由', async ({ page }) => {
+    const adaptiveResponse = page.waitForResponse(
+      (response) =>
+        response.url().includes('/api/learning/adaptive') && response.request().method() === 'GET'
+    )
+    await page.goto('/mathinsight/practice?mode=adaptive')
+    const response = await adaptiveResponse
+    expect(response.status()).toBe(200)
+    await expect(page.getByRole('tab', { name: '自适应练习' })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    await expect(page.locator('.practice-adaptive-hint')).toContainText('目标正确率 75%–85%')
+    await expect(page.locator('.practice-q-meta')).toContainText('预计正确率')
+    await expect(page.locator('.practice-q-reason')).toBeVisible()
+    expect(await page.locator('.practice-q-link').count()).toBe(10)
+
+    await page.locator('.practice-option').first().click()
+    await expect(page.locator('.practice-feedback')).toBeVisible()
+    await expect(page.locator('.practice-side-card').first()).toContainText('已答')
+  })
+
+  test('自适应接口不可用时回退到本地掌握度选题', async ({ page }) => {
+    await page.route('**/api/learning/adaptive**', async (route) => {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, error: 'temporarily unavailable' }),
+      })
+    })
+    await page.goto('/mathinsight/practice')
+    await page.getByRole('tab', { name: '自适应练习' }).click()
+    await expect(page).toHaveURL(/mode=adaptive/)
+    await expect(page.locator('.practice-adaptive-hint')).toContainText('离线模式')
+    await expect(page.locator('.practice-q-meta')).toContainText('预计正确率')
+    expect(await page.locator('.practice-q-link').count()).toBeGreaterThan(0)
+
+    await page.locator('.practice-option').first().click()
+    await expect(page.locator('.practice-feedback')).toBeVisible()
+    const mastery = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('mathinsight-calc-mastery') || '{}')
+    )
+    const topics = Object.values(mastery.state?.topics ?? {}) as { answered: number }[]
+    expect(topics.some((topic) => topic.answered >= 1)).toBe(true)
   })
 })
