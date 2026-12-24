@@ -259,10 +259,24 @@ def join_class(user: dict[str, Any], code: Any) -> dict[str, Any]:
     if existing is not None:
         role = 'teacher' if class_row['owner_id'] == user['id'] else 'student'
         return {'class': _class_summary(conn, class_row, role), 'already_member': True}
+    joined_at = _now()
     conn.execute(
         "INSERT INTO class_members (class_id, user_id, role, joined_at) VALUES (?, ?, 'student', ?)",
-        (class_row['id'], user['id'], _now()),
+        (class_row['id'], user['id'], joined_at),
     )
+    topics_snapshot, modules_snapshot = _load_learning_snapshot_for_user(conn, user['id'])
+    assignment_rows = conn.execute(
+        'SELECT id FROM class_assignments WHERE class_id = ?', (class_row['id'],)
+    ).fetchall()
+    for assignment in assignment_rows:
+        _save_baseline(
+            conn,
+            int(assignment['id']),
+            user['id'],
+            topics_snapshot,
+            modules_snapshot,
+            joined_at,
+        )
     conn.commit()
     return {'class': _class_summary(conn, class_row, 'student'), 'already_member': False}
 
@@ -305,14 +319,69 @@ def create_assignment(
     )
     due_at = _normalize_due_at(data.get('due_at'))
     items = _normalize_items(data.get('items'))
+    now = _now()
     cursor = conn.execute(
         'INSERT INTO class_assignments (class_id, title, description, due_at, items, created_at) '
         'VALUES (?, ?, ?, ?, ?, ?)',
-        (class_id, title, description, due_at, json.dumps(items, ensure_ascii=False), _now()),
+        (class_id, title, description, due_at, json.dumps(items, ensure_ascii=False), now),
+    )
+    assignment_id = int(cursor.lastrowid)
+    member_rows = conn.execute(
+        "SELECT user_id FROM class_members WHERE class_id = ? AND role = 'student'",
+        (class_id,),
+    ).fetchall()
+    for member in member_rows:
+        topics_snapshot, modules_snapshot = _load_learning_snapshot_for_user(
+            conn, member['user_id']
+        )
+        _save_baseline(
+            conn,
+            assignment_id,
+            member['user_id'],
+            topics_snapshot,
+            modules_snapshot,
+            now,
+        )
+    conn.commit()
+    row = conn.execute(
+        'SELECT * FROM class_assignments WHERE id = ?', (assignment_id,)
+    ).fetchone()
+    return _serialize_assignment(row)
+
+
+def update_assignment(
+    user: dict[str, Any], class_id: int, assignment_id: int, payload: dict[str, Any] | None
+) -> dict[str, Any]:
+    conn = auth.get_db()
+    _require_class_access(conn, class_id, user, manage=True)
+    existing = conn.execute(
+        'SELECT id FROM class_assignments WHERE id = ? AND class_id = ?',
+        (assignment_id, class_id),
+    ).fetchone()
+    if existing is None:
+        raise ClassroomError('任务不存在', 404)
+    data = payload if isinstance(payload, dict) else {}
+    title = _clean_text(data.get('title'), '任务标题', MAX_TITLE)
+    description = _clean_text(
+        data.get('description', ''), '任务说明', MAX_DESCRIPTION, required=False
+    )
+    due_at = _normalize_due_at(data.get('due_at'))
+    items = _normalize_items(data.get('items'))
+    conn.execute(
+        'UPDATE class_assignments SET title = ?, description = ?, due_at = ?, items = ? '
+        'WHERE id = ? AND class_id = ?',
+        (
+            title,
+            description,
+            due_at,
+            json.dumps(items, ensure_ascii=False),
+            assignment_id,
+            class_id,
+        ),
     )
     conn.commit()
     row = conn.execute(
-        'SELECT * FROM class_assignments WHERE id = ?', (cursor.lastrowid,)
+        'SELECT * FROM class_assignments WHERE id = ?', (assignment_id,)
     ).fetchone()
     return _serialize_assignment(row)
 
@@ -320,37 +389,89 @@ def create_assignment(
 def delete_assignment(user: dict[str, Any], class_id: int, assignment_id: int) -> dict[str, Any]:
     conn = auth.get_db()
     _require_class_access(conn, class_id, user, manage=True)
-    cursor = conn.execute(
+    existing = conn.execute(
+        'SELECT id FROM class_assignments WHERE id = ? AND class_id = ?',
+        (assignment_id, class_id),
+    ).fetchone()
+    if existing is None:
+        raise ClassroomError('任务不存在', 404)
+    conn.execute(
+        'DELETE FROM class_assignment_baselines WHERE assignment_id = ?', (assignment_id,)
+    )
+    conn.execute(
         'DELETE FROM class_assignments WHERE id = ? AND class_id = ?',
         (assignment_id, class_id),
     )
-    if cursor.rowcount == 0:
-        conn.rollback()
-        raise ClassroomError('任务不存在', 404)
     conn.commit()
     return {'id': assignment_id, 'deleted': True}
 
 
-def _parse_snapshot(row: sqlite3.Row | None) -> tuple[dict[str, Any], set[str], str | None]:
-    """从 user_progress 行解析出 (topics 掌握度, visited 模块集合, updated_at)。"""
-    if row is None:
-        return {}, set(), None
+def remove_student(user: dict[str, Any], class_id: int, member_user_id: int) -> dict[str, Any]:
+    conn = auth.get_db()
+    _require_class_access(conn, class_id, user, manage=True)
+    membership = conn.execute(
+        'SELECT role FROM class_members WHERE class_id = ? AND user_id = ?',
+        (class_id, member_user_id),
+    ).fetchone()
+    if membership is None or membership['role'] != 'student':
+        raise ClassroomError('学生不存在或已被移除', 404)
+    conn.execute(
+        "DELETE FROM class_members WHERE class_id = ? AND user_id = ? AND role = 'student'",
+        (class_id, member_user_id),
+    )
+    conn.execute(
+        'DELETE FROM class_assignment_baselines '
+        'WHERE user_id = ? AND assignment_id IN '
+        '(SELECT id FROM class_assignments WHERE class_id = ?)',
+        (member_user_id, class_id),
+    )
+    conn.commit()
+    return {'id': member_user_id, 'removed': True}
+
+
+def regenerate_join_code(user: dict[str, Any], class_id: int) -> dict[str, Any]:
+    conn = auth.get_db()
+    _require_class_access(conn, class_id, user, manage=True)
+    conn.execute('BEGIN IMMEDIATE')
     try:
-        mastery_raw = json.loads(row['mastery']) if row['mastery'] else {}
-    except (TypeError, ValueError):
-        mastery_raw = {}
-    topics: dict[str, Any] = {}
+        new_code = _generate_join_code(conn)
+        conn.execute(
+            'UPDATE classes SET join_code = ? WHERE id = ?', (new_code, class_id)
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    updated = _get_class_row(conn, class_id)
+    return _class_summary(conn, updated, 'teacher')
+
+
+def _extract_topics(mastery_raw: Any) -> dict[str, Any]:
     if isinstance(mastery_raw, dict):
         state = mastery_raw.get('state')
         if isinstance(state, dict) and isinstance(state.get('topics'), dict):
-            topics = state['topics']
-        elif isinstance(mastery_raw.get('topics'), dict):
-            topics = mastery_raw['topics']
-    try:
-        progress_raw = json.loads(row['progress']) if row['progress'] else {}
-    except (TypeError, ValueError):
-        progress_raw = {}
+            return state['topics']
+        if isinstance(mastery_raw.get('topics'), dict):
+            return mastery_raw['topics']
+    return {}
+
+
+def _to_timestamp_ms(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if value <= 0:
+        return None
+    return int(value)
+
+
+def _parse_progress_state(progress_raw: Any) -> tuple[set[str], dict[str, int] | None]:
+    """从 progress JSON 提取 (visited 模块集合, visitedAt 映射)。
+
+    visitedAt 为 None 表示旧客户端/旧数据没有同步模块访问时间戳。
+    """
     visited: set[str] = set()
+    recent_times: dict[str, int] = {}
+    visited_at: dict[str, int] | None = None
     if isinstance(progress_raw, dict):
         raw_visited = progress_raw.get('visited')
         if isinstance(raw_visited, list):
@@ -360,26 +481,195 @@ def _parse_snapshot(row: sqlite3.Row | None) -> tuple[dict[str, Any], set[str], 
             for entry in recent:
                 if isinstance(entry, dict) and isinstance(entry.get('id'), str):
                     visited.add(entry['id'])
+                    ts = _to_timestamp_ms(entry.get('visitedAt'))
+                    if ts is not None:
+                        recent_times[entry['id']] = max(ts, recent_times.get(entry['id'], 0))
+        raw_visited_at = progress_raw.get('visitedAt')
+        if isinstance(raw_visited_at, dict):
+            visited_at = {}
+            for key, value in raw_visited_at.items():
+                if not isinstance(key, str) or not key:
+                    continue
+                ts = _to_timestamp_ms(value)
+                if ts is not None:
+                    visited_at[key] = ts
+            for key, ts in recent_times.items():
+                if key not in visited_at:
+                    visited_at[key] = ts
+    return visited, visited_at
+
+
+def _parse_snapshot(
+    row: sqlite3.Row | None,
+) -> tuple[dict[str, Any], set[str], dict[str, int] | None, str | None]:
+    """解析 user_progress 行，返回 (topics, visited, visitedAt, updated_at)。"""
+    if row is None:
+        return {}, set(), None, None
+    try:
+        mastery_raw = json.loads(row['mastery']) if row['mastery'] else {}
+    except (TypeError, ValueError):
+        mastery_raw = {}
+    topics = _extract_topics(mastery_raw)
+    try:
+        progress_raw = json.loads(row['progress']) if row['progress'] else {}
+    except (TypeError, ValueError):
+        progress_raw = {}
+    visited, visited_at = _parse_progress_state(progress_raw)
     updated_at = row['updated_at'] if 'updated_at' in row.keys() else None
-    return topics, visited, updated_at
+    return topics, visited, visited_at, updated_at
 
 
-def _topic_metrics(topics: dict[str, Any], topic_id: str) -> tuple[int, float | None]:
+def _topic_snapshot(topics: dict[str, Any]) -> dict[str, dict[str, int]]:
+    """提取主题累计作答快照，用于记录任务基线。"""
+    snapshot: dict[str, dict[str, int]] = {}
+    for topic_id, raw in topics.items():
+        if not isinstance(topic_id, str) or not topic_id or not isinstance(raw, dict):
+            continue
+        answered = _to_nonneg_int(raw.get('answered'))
+        if answered <= 0:
+            continue
+        correct = min(_to_nonneg_int(raw.get('correct')), answered)
+        snapshot[topic_id] = {'answered': answered, 'correct': correct}
+    return snapshot
+
+
+def _module_snapshot(visited: set[str], visited_at: dict[str, int] | None) -> dict[str, int]:
+    """任务基线的模块访问快照：模块 id -> 最近访问时间戳（未知时间记为 0）。"""
+    if visited_at is None:
+        return {module_id: 0 for module_id in visited}
+    return {
+        module_id: visited_at.get(module_id, 0)
+        for module_id in (visited | set(visited_at))
+    }
+
+
+def _load_learning_snapshot_for_user(
+    conn: sqlite3.Connection, user_id: int
+) -> tuple[dict[str, dict[str, int]], dict[str, int]]:
+    row = conn.execute(
+        'SELECT mastery, progress FROM user_progress WHERE user_id = ?', (user_id,)
+    ).fetchone()
+    if row is None:
+        return {}, {}
+    try:
+        mastery_raw = json.loads(row['mastery']) if row['mastery'] else {}
+    except (TypeError, ValueError):
+        mastery_raw = {}
+    try:
+        progress_raw = json.loads(row['progress']) if row['progress'] else {}
+    except (TypeError, ValueError):
+        progress_raw = {}
+    visited, visited_at = _parse_progress_state(progress_raw)
+    return (
+        _topic_snapshot(_extract_topics(mastery_raw)),
+        _module_snapshot(visited, visited_at),
+    )
+
+
+def _save_baseline(
+    conn: sqlite3.Connection,
+    assignment_id: int,
+    user_id: int,
+    topics: dict[str, dict[str, int]],
+    modules: dict[str, int],
+    now: str,
+) -> None:
+    conn.execute(
+        'INSERT OR REPLACE INTO class_assignment_baselines '
+        '(assignment_id, user_id, topics, modules, created_at) VALUES (?, ?, ?, ?, ?)',
+        (
+            assignment_id,
+            user_id,
+            json.dumps(topics, ensure_ascii=False),
+            json.dumps(modules, ensure_ascii=False),
+            now,
+        ),
+    )
+
+
+def _load_baseline_json(raw: Any) -> dict[str, Any]:
+    try:
+        parsed = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        parsed = {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _load_baselines(
+    conn: sqlite3.Connection, user_id: int, assignment_ids: list[int]
+) -> dict[int, dict[str, Any]]:
+    if not assignment_ids:
+        return {}
+    placeholders = ','.join('?' for _ in assignment_ids)
+    rows = conn.execute(
+        'SELECT assignment_id, topics, modules FROM class_assignment_baselines '
+        f'WHERE user_id = ? AND assignment_id IN ({placeholders})',
+        [user_id, *assignment_ids],
+    ).fetchall()
+    result: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        result[int(row['assignment_id'])] = {
+            'topics': _load_baseline_json(row['topics']),
+            'modules': _load_baseline_json(row['modules']),
+        }
+    return result
+
+
+def _topic_metrics(
+    topics: dict[str, Any], topic_id: str, baseline: dict[str, Any] | None = None
+) -> tuple[int, float | None]:
     raw = topics.get(topic_id)
-    if not isinstance(raw, dict):
-        return 0, None
-    answered = _to_nonneg_int(raw.get('answered'))
+    answered = _to_nonneg_int(raw.get('answered')) if isinstance(raw, dict) else 0
+    correct = min(_to_nonneg_int(raw.get('correct')), answered) if isinstance(raw, dict) else 0
+    if isinstance(baseline, dict):
+        base_answered = _to_nonneg_int(baseline.get('answered'))
+        base_correct = min(_to_nonneg_int(baseline.get('correct')), base_answered)
+        answered = max(0, answered - base_answered)
+        correct = max(0, correct - base_correct)
     if answered <= 0:
         return 0, None
-    correct = min(_to_nonneg_int(raw.get('correct')), answered)
+    correct = min(correct, answered)
     return answered, round(correct / answered, 4)
 
 
+def _module_completed(
+    ref_id: Any,
+    visited: set[str],
+    visited_at: dict[str, int] | None,
+    baseline_modules: dict[str, Any] | None,
+) -> bool:
+    module_id = str(ref_id)
+    if baseline_modules is None:
+        # 旧任务没有基线记录：保持「访问过即完成」的兼容语义
+        return module_id in visited
+    if module_id not in baseline_modules:
+        # 基线时未访问过该模块，任务布置后访问即完成
+        return module_id in visited
+    # 基线时已访问过：必须有更新时间戳（>1 视为旧数据占位值）才算重新访问
+    base_ts = _to_nonneg_int(baseline_modules.get(module_id))
+    if visited_at is None:
+        return False
+    current_ts = visited_at.get(module_id)
+    if current_ts is None:
+        return False
+    return current_ts > max(base_ts, 1)
+
+
 def _item_status(
-    item: dict[str, Any], topics: dict[str, Any], visited: set[str]
+    item: dict[str, Any],
+    topics: dict[str, Any],
+    visited: set[str],
+    visited_at: dict[str, int] | None,
+    baseline: dict[str, Any] | None,
 ) -> dict[str, Any]:
+    baseline_topics = baseline.get('topics') if isinstance(baseline, dict) else None
+    baseline_modules = baseline.get('modules') if isinstance(baseline, dict) else None
     if item.get('kind') == 'topic':
-        answered, accuracy = _topic_metrics(topics, str(item.get('ref_id')))
+        topic_id = str(item.get('ref_id'))
+        topic_baseline = (
+            baseline_topics.get(topic_id) if isinstance(baseline_topics, dict) else None
+        )
+        answered, accuracy = _topic_metrics(topics, topic_id, topic_baseline)
         target = max(1, _to_nonneg_int(item.get('target')) or DEFAULT_TOPIC_TARGET)
         return {
             'kind': 'topic',
@@ -390,7 +680,7 @@ def _item_status(
             'accuracy': accuracy,
             'completed': answered >= target,
         }
-    done = str(item.get('ref_id')) in visited
+    done = _module_completed(item.get('ref_id'), visited, visited_at, baseline_modules)
     return {
         'kind': 'module',
         'ref_id': item.get('ref_id'),
@@ -403,9 +693,16 @@ def _item_status(
 
 
 def _assignment_progress(
-    assignment: dict[str, Any], topics: dict[str, Any], visited: set[str]
+    assignment: dict[str, Any],
+    topics: dict[str, Any],
+    visited: set[str],
+    visited_at: dict[str, int] | None = None,
+    baseline: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    statuses = [_item_status(item, topics, visited) for item in assignment.get('items', [])]
+    statuses = [
+        _item_status(item, topics, visited, visited_at, baseline)
+        for item in assignment.get('items', [])
+    ]
     return {
         'completed': bool(statuses) and all(status['completed'] for status in statuses),
         'items': statuses,
@@ -420,12 +717,22 @@ def get_class_detail(user: dict[str, Any], class_id: int) -> dict[str, Any]:
         'SELECT mastery, progress, updated_at FROM user_progress WHERE user_id = ?',
         (user['id'],),
     ).fetchone()
-    topics, visited, _ = _parse_snapshot(progress_row)
+    topics, visited, visited_at, _ = _parse_snapshot(progress_row)
+    baselines = _load_baselines(conn, user['id'], [int(a['id']) for a in assignments])
     return {
         'class': _class_summary(conn, class_row, role),
         'role': role,
         'assignments': [
-            {**assignment, 'progress': _assignment_progress(assignment, topics, visited)}
+            {
+                **assignment,
+                'progress': _assignment_progress(
+                    assignment,
+                    topics,
+                    visited,
+                    visited_at,
+                    baselines.get(int(assignment['id'])),
+                ),
+            }
             for assignment in assignments
         ],
     }
@@ -469,12 +776,20 @@ def _build_analytics_payload(
 
     students: list[dict[str, Any]] = []
     heatmap_rows: list[dict[str, Any]] = []
+    assignment_ids = [int(assignment['id']) for assignment in assignments]
     for row in student_rows:
-        topics, visited, updated_at = _parse_snapshot(row)
+        topics, visited, visited_at, updated_at = _parse_snapshot(row)
+        baselines = _load_baselines(conn, row['user_id'], assignment_ids)
         assignment_status: dict[int, bool] = {}
         completed_count = 0
         for assignment in assignments:
-            progress = _assignment_progress(assignment, topics, visited)
+            progress = _assignment_progress(
+                assignment,
+                topics,
+                visited,
+                visited_at,
+                baselines.get(int(assignment['id'])),
+            )
             assignment_status[assignment['id']] = progress['completed']
             if progress['completed']:
                 completed_count += 1

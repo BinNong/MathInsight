@@ -38,6 +38,24 @@ function isPast(iso: string | null): boolean {
   return Number.isFinite(time) && time < Date.now()
 }
 
+function toDateTimeLocal(iso: string | null): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return (
+    date.getFullYear() +
+    '-' +
+    pad(date.getMonth() + 1) +
+    '-' +
+    pad(date.getDate()) +
+    'T' +
+    pad(date.getHours()) +
+    ':' +
+    pad(date.getMinutes())
+  )
+}
+
 function percent(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
   return Math.round(value * 100) + '%'
@@ -278,7 +296,17 @@ function ClassroomOverview() {
   )
 }
 
-function AssignmentComposer({ classId, onCreated }: { classId: number; onCreated: () => void }) {
+function AssignmentComposer({
+  classId,
+  editing,
+  onSaved,
+  onCancelEdit,
+}: {
+  classId: number
+  editing: ClassroomAssignment | null
+  onSaved: () => void
+  onCancelEdit: () => void
+}) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [dueAt, setDueAt] = useState('')
@@ -289,6 +317,22 @@ function AssignmentComposer({ classId, onCreated }: { classId: number; onCreated
   const [items, setItems] = useState<ClassroomItem[]>([])
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (editing) {
+      setTitle(editing.title)
+      setDescription(editing.description)
+      setDueAt(toDateTimeLocal(editing.due_at))
+      setItems(editing.items)
+      setError('')
+    } else {
+      setTitle('')
+      setDescription('')
+      setDueAt('')
+      setItems([])
+      setError('')
+    }
+  }, [editing])
 
   const addItem = () => {
     let next: ClassroomItem
@@ -342,19 +386,26 @@ function AssignmentComposer({ classId, onCreated }: { classId: number; onCreated
     setSubmitting(true)
     setError('')
     try {
-      await classroomApi.createAssignment(classId, {
+      const payload = {
         title: trimmedTitle,
         description: description.trim(),
         due_at: dueIso,
         items,
-      })
-      setTitle('')
-      setDescription('')
-      setDueAt('')
-      setItems([])
-      onCreated()
+      }
+      if (editing) {
+        await classroomApi.updateAssignment(classId, editing.id, payload)
+      } else {
+        await classroomApi.createAssignment(classId, payload)
+        setTitle('')
+        setDescription('')
+        setDueAt('')
+        setItems([])
+      }
+      onSaved()
     } catch (err) {
-      setError(getApiErrorMessage(err, '发布任务失败，请稍后重试'))
+      setError(
+        getApiErrorMessage(err, editing ? '保存修改失败，请稍后重试' : '发布任务失败，请稍后重试')
+      )
     } finally {
       setSubmitting(false)
     }
@@ -364,8 +415,8 @@ function AssignmentComposer({ classId, onCreated }: { classId: number; onCreated
     <section className="classroom-section" aria-labelledby="classroom-compose-title">
       <div className="classroom-section-head">
         <div>
-          <p className="classroom-kicker">布置任务</p>
-          <h2 id="classroom-compose-title">新建班级任务</h2>
+          <p className="classroom-kicker">{editing ? '编辑任务' : '布置任务'}</p>
+          <h2 id="classroom-compose-title">{editing ? '编辑班级任务' : '新建班级任务'}</h2>
         </div>
       </div>
       <form className="classroom-composer" onSubmit={handleSubmit}>
@@ -497,8 +548,18 @@ function AssignmentComposer({ classId, onCreated }: { classId: number; onCreated
             className="classroom-btn classroom-btn--primary"
             disabled={submitting}
           >
-            {submitting ? '正在发布…' : '发布任务'}
+            {submitting ? (editing ? '正在保存…' : '正在发布…') : editing ? '保存修改' : '发布任务'}
           </button>
+          {editing && (
+            <button
+              type="button"
+              className="classroom-btn"
+              onClick={onCancelEdit}
+              disabled={submitting}
+            >
+              取消编辑
+            </button>
+          )}
         </div>
       </form>
     </section>
@@ -509,10 +570,12 @@ function TeacherAssignments({
   assignments,
   summaries,
   onDelete,
+  onEdit,
 }: {
   assignments: ClassroomAssignment[]
   summaries: ClassroomAssignmentSummary[]
   onDelete: (assignmentId: number) => void
+  onEdit: (assignment: ClassroomAssignment) => void
 }) {
   const summaryMap = useMemo(() => new Map(summaries.map((item) => [item.id, item])), [summaries])
   return (
@@ -545,6 +608,13 @@ function TeacherAssignments({
                         ? '截止 ' + formatDateTime(assignment.due_at)
                         : '不限截止时间'}
                     </span>
+                    <button
+                      type="button"
+                      className="classroom-btn classroom-btn--small"
+                      onClick={() => onEdit(assignment)}
+                    >
+                      编辑
+                    </button>
                     <button
                       type="button"
                       className="classroom-btn classroom-btn--danger classroom-btn--small"
@@ -587,9 +657,11 @@ function TeacherAssignments({
 function TeacherAnalytics({
   analytics,
   joinCode,
+  onRemoveStudent,
 }: {
   analytics: ClassroomAnalytics | null
   joinCode: string | null
+  onRemoveStudent: (studentId: number, username: string) => void
 }) {
   if (!analytics) {
     return (
@@ -726,6 +798,7 @@ function TeacherAnalytics({
                         : assignment.title}
                     </th>
                   ))}
+                  <th>操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -751,6 +824,15 @@ function TeacherAnalytics({
                         )}
                       </td>
                     ))}
+                    <td>
+                      <button
+                        type="button"
+                        className="classroom-btn classroom-btn--danger classroom-btn--small"
+                        onClick={() => onRemoveStudent(student.id, student.username)}
+                      >
+                        移除
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -908,6 +990,7 @@ function ClassroomDetailView({ classId }: { classId: string }) {
   const [actionError, setActionError] = useState('')
   const [copied, setCopied] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [editingAssignment, setEditingAssignment] = useState<ClassroomAssignment | null>(null)
 
   const load = useCallback(
     async (silent = false) => {
@@ -921,15 +1004,19 @@ function ClassroomDetailView({ classId }: { classId: string }) {
             const analyticsResponse = await classroomApi.getAnalytics(classId)
             setAnalytics(analyticsResponse.data)
           } catch (err) {
-            setAnalytics(null)
-            setActionError(getApiErrorMessage(err, '学情数据加载失败'))
+            if (!silent) {
+              setAnalytics(null)
+              setActionError(getApiErrorMessage(err, '学情数据加载失败'))
+            }
           }
         } else {
           setAnalytics(null)
         }
       } catch (err) {
-        setError(getApiErrorMessage(err, '加载班级失败，请稍后重试'))
-        setDetail(null)
+        if (!silent) {
+          setError(getApiErrorMessage(err, '加载班级失败，请稍后重试'))
+          setDetail(null)
+        }
       } finally {
         if (!silent) setLoading(false)
       }
@@ -939,6 +1026,15 @@ function ClassroomDetailView({ classId }: { classId: string }) {
 
   useEffect(() => {
     void load()
+  }, [load])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void load(true)
+      }
+    }, 10000)
+    return () => window.clearInterval(timer)
   }, [load])
 
   const copyJoinCode = async () => {
@@ -979,9 +1075,48 @@ function ClassroomDetailView({ classId }: { classId: string }) {
     setActionError('')
     try {
       await classroomApi.deleteAssignment(detail.class.id, assignmentId)
+      if (editingAssignment?.id === assignmentId) {
+        setEditingAssignment(null)
+      }
       await load(true)
     } catch (err) {
       setActionError(getApiErrorMessage(err, '删除任务失败，请稍后重试'))
+    }
+  }
+
+  const handleEditAssignment = (assignment: ClassroomAssignment) => {
+    setEditingAssignment(assignment)
+    setActionError('')
+    const heading = document.getElementById('classroom-compose-title')
+    if (heading) {
+      heading.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }
+
+  const handleRegenerateCode = async () => {
+    if (!detail) return
+    if (!window.confirm('重置后旧班级码立即失效，已加入的学生不受影响。确定重置吗？')) return
+    setActionError('')
+    try {
+      await classroomApi.regenerateJoinCode(detail.class.id)
+      setCopied(false)
+      await load(true)
+    } catch (err) {
+      setActionError(getApiErrorMessage(err, '重置班级码失败，请稍后重试'))
+    }
+  }
+
+  const handleRemoveStudent = async (studentId: number, username: string) => {
+    if (!detail) return
+    if (!window.confirm('确定将 ' + username + ' 移出班级吗？移除后该学生将无法查看班级任务。')) {
+      return
+    }
+    setActionError('')
+    try {
+      await classroomApi.removeStudent(detail.class.id, studentId)
+      await load(true)
+    } catch (err) {
+      setActionError(getApiErrorMessage(err, '移除学生失败，请稍后重试'))
     }
   }
 
@@ -1040,6 +1175,13 @@ function ClassroomDetailView({ classId }: { classId: string }) {
                   {copied ? '已复制' : '复制'}
                 </button>
               </div>
+              <button
+                type="button"
+                className="classroom-code-reset"
+                onClick={() => void handleRegenerateCode()}
+              >
+                重置班级码
+              </button>
             </div>
           )}
           {isTeacher && (
@@ -1063,13 +1205,26 @@ function ClassroomDetailView({ classId }: { classId: string }) {
 
       {isTeacher ? (
         <>
-          <AssignmentComposer classId={info.id} onCreated={() => void load(true)} />
+          <AssignmentComposer
+            classId={info.id}
+            editing={editingAssignment}
+            onSaved={() => {
+              setEditingAssignment(null)
+              void load(true)
+            }}
+            onCancelEdit={() => setEditingAssignment(null)}
+          />
           <TeacherAssignments
             assignments={detail.assignments}
             summaries={analytics?.assignments ?? []}
             onDelete={(assignmentId) => void handleDelete(assignmentId)}
+            onEdit={handleEditAssignment}
           />
-          <TeacherAnalytics analytics={analytics} joinCode={info.join_code} />
+          <TeacherAnalytics
+            analytics={analytics}
+            joinCode={info.join_code}
+            onRemoveStudent={(studentId, username) => void handleRemoveStudent(studentId, username)}
+          />
         </>
       ) : (
         <StudentAssignments assignments={detail.assignments} />

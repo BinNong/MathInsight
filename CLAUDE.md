@@ -103,6 +103,7 @@ backend/app/
 │   ├── calculus.py         # Calculus API endpoints
 │   ├── linear_algebra.py   # Linear algebra API endpoints
 │   ├── classroom.py        # Classroom, assignments, analytics & CSV endpoints
+│   ├── learning.py         # Learning events endpoint (attempts & module visits)
 │   ├── probability.py      # Probability & statistics endpoints
 │   ├── multivariate.py     # Multivariate calculus endpoints
 │   ├── vector_field.py     # Vector calculus endpoints
@@ -113,6 +114,7 @@ backend/app/
 │   ├── calculus_service.py
 │   ├── linear_algebra_service.py
 │   ├── classroom_service.py
+│   ├── learning_service.py
 │   ├── probability_service.py
 │   ├── multivariate_service.py
 │   ├── vector_field_service.py
@@ -151,7 +153,8 @@ backend/app/
 | M15 | Foundations Subject (functions, trigonometry, exp/log, sequences) | Foundations | ✅ Done |
 | M16 | 600-question bank across 29 topics + shareable experiment state | Learning Hub | ✅ Done |
 | M17 | Animated mathematical specimens on every module card | Learning Hub | ✅ Done |
-| M18 | Classroom teaching: classes, assignments, analytics dashboard & CSV export | Classroom | ✅ Done |
+| M18 | Classroom teaching: classes, assignments, baseline-based completion, governance, auto-refresh, analytics dashboard & CSV export | Classroom | ✅ Done |
+| M19 | Learning events: batch attempt/visit event API and client reporting foundation | Learning Analytics | ✅ Done |
 
 ## API Endpoints
 

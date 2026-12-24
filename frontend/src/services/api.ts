@@ -159,6 +159,8 @@ export type {
   CreateAssignmentPayload,
 } from './api/classroom'
 export { classroomApi } from './api/classroom'
+export type { LearningEventKind, LearningEventPayload } from './api/learning'
+export { learningApi } from './api/learning'
 
 export { advancedApi } from './api/advanced'
 export type {

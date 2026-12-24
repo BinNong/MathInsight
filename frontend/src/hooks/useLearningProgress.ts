@@ -17,6 +17,8 @@ interface LearningProgress {
   favorites: string[]
   /** 曾经打开过的全部模块（不截断，供班级任务完成判定使用） */
   visited: string[]
+  /** 各模块最近一次访问时间戳（毫秒）；旧数据中时间未知的记录记为 1 */
+  visitedAt: Record<string, number>
 }
 
 const EMPTY_PROGRESS: LearningProgress = {
@@ -24,6 +26,7 @@ const EMPTY_PROGRESS: LearningProgress = {
   recent: [],
   favorites: [],
   visited: [],
+  visitedAt: {},
 }
 
 const listeners = new Set<() => void>()
@@ -76,14 +79,35 @@ function parseProgress(serialized: string | null): LearningProgress {
     const visited = Array.isArray(value.visited)
       ? Array.from(new Set(value.visited.filter(isValidModuleId)))
       : []
-    // 兼容旧数据：只有 recent 没有 visited 时，用最近访问过的模块兜底
+    const visitedAt: Record<string, number> = {}
+    if (isRecord(value.visitedAt)) {
+      for (const [id, ts] of Object.entries(value.visitedAt)) {
+        if (isValidModuleId(id) && typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+          visitedAt[id] = ts
+        }
+      }
+    }
+    for (const entry of recent) {
+      const prev = visitedAt[entry.id]
+      if (prev === undefined || entry.visitedAt > prev) {
+        visitedAt[entry.id] = entry.visitedAt
+      }
+    }
+    // 兼容旧数据：只有 recent 没有 visited 时，用最近访问过的模块兜底；
+    // 旧数据里访问时间未知的模块记为 1，新布置的任务不会把它误判为已访问
     const mergedVisited = Array.from(new Set([...visited, ...recent.map((entry) => entry.id)]))
+    for (const id of mergedVisited) {
+      if (!(id in visitedAt)) {
+        visitedAt[id] = 1
+      }
+    }
 
     return {
       version: LEARNING_PROGRESS_VERSION,
       recent: recent.slice(0, MAX_RECENT_MODULES),
       favorites,
       visited: mergedVisited,
+      visitedAt,
     }
   } catch {
     return EMPTY_PROGRESS
@@ -148,15 +172,17 @@ export function recordRecent(moduleId: string) {
   if (!isValidModuleId(moduleId)) return
 
   const current = getSnapshot()
+  const now = Date.now()
   const recent = [
-    { id: moduleId, visitedAt: Date.now() },
+    { id: moduleId, visitedAt: now },
     ...current.recent.filter((entry) => entry.id !== moduleId),
   ].slice(0, MAX_RECENT_MODULES)
   const visited = current.visited.includes(moduleId)
     ? current.visited
     : [...current.visited, moduleId]
+  const visitedAt = { ...current.visitedAt, [moduleId]: now }
 
-  commitProgress({ ...current, recent, visited })
+  commitProgress({ ...current, recent, visited, visitedAt })
 }
 
 export function toggleFavorite(moduleId: string) {

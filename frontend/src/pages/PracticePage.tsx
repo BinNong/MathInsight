@@ -20,6 +20,7 @@ import {
   useMasteryTopics,
   type ConceptMastery,
 } from '../services/learning'
+import { recordAttemptEvent } from '../services/learningEvents'
 import './PracticePage.css'
 
 const DIFFICULTY_LABEL = ['', '基础', '进阶', '挑战']
@@ -96,6 +97,12 @@ export default function PracticePage() {
     if (picked !== null || !current) return
     const correct = index === current.q.answer
     record(current.topicId, current.q.id, correct, 0)
+    recordAttemptEvent(
+      current.topicId,
+      current.q.id,
+      correct,
+      mode === 'review' ? 'review' : 'practice'
+    )
     reviewRecord(current.q.id, correct)
     logAnswer(correct)
     setAnswered(current)
@@ -299,6 +306,7 @@ export default function PracticePage() {
                       questions={similarQuestions}
                       onAnswered={(question, correct) => {
                         record(question.topic, question.id, correct, 0)
+                        recordAttemptEvent(question.topic, question.id, correct, 'similar')
                         reviewRecord(question.id, correct)
                         logAnswer(correct)
                       }}

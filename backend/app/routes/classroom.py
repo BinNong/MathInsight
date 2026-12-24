@@ -79,12 +79,35 @@ def create_assignment(user, class_id):
     return success_response(classroom_service.create_assignment(user, class_id, data), 201)
 
 
+@classroom_bp.route('/classes/<int:class_id>/assignments/<int:assignment_id>', methods=['PATCH'])
+@classroom_route
+def update_assignment(user, class_id, assignment_id):
+    data = _json_body()
+    return success_response(
+        classroom_service.update_assignment(user, class_id, assignment_id, data)
+    )
+
+
 @classroom_bp.route('/classes/<int:class_id>/assignments/<int:assignment_id>', methods=['DELETE'])
 @classroom_route
 def delete_assignment(user, class_id, assignment_id):
     return success_response(
         classroom_service.delete_assignment(user, class_id, assignment_id)
     )
+
+
+@classroom_bp.route('/classes/<int:class_id>/members/<int:member_user_id>', methods=['DELETE'])
+@classroom_route
+def remove_student(user, class_id, member_user_id):
+    return success_response(
+        classroom_service.remove_student(user, class_id, member_user_id)
+    )
+
+
+@classroom_bp.route('/classes/<int:class_id>/regenerate-code', methods=['POST'])
+@classroom_route
+def regenerate_join_code(user, class_id):
+    return success_response(classroom_service.regenerate_join_code(user, class_id))
 
 
 @classroom_bp.route('/classes/<int:class_id>/export.csv', methods=['GET'])

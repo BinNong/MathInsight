@@ -153,8 +153,34 @@ def init_db() -> None:
                 FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS class_assignment_baselines (
+                assignment_id INTEGER NOT NULL,
+                user_id       INTEGER NOT NULL,
+                topics        TEXT NOT NULL DEFAULT '{}',
+                modules       TEXT NOT NULL DEFAULT '{}',
+                created_at    TEXT NOT NULL,
+                PRIMARY KEY (assignment_id, user_id),
+                FOREIGN KEY (assignment_id) REFERENCES class_assignments(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS learning_events (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id    INTEGER NOT NULL,
+                kind       TEXT NOT NULL,
+                topic_id   TEXT,
+                ref_id     TEXT NOT NULL,
+                correct    INTEGER,
+                source     TEXT NOT NULL DEFAULT 'practice',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
             CREATE INDEX IF NOT EXISTS idx_class_members_user ON class_members(user_id);
             CREATE INDEX IF NOT EXISTS idx_class_assignments_class ON class_assignments(class_id);
+            CREATE INDEX IF NOT EXISTS idx_class_baselines_user ON class_assignment_baselines(user_id);
+            CREATE INDEX IF NOT EXISTS idx_learning_events_user_created ON learning_events(user_id, created_at);
+            CREATE INDEX IF NOT EXISTS idx_learning_events_user_topic ON learning_events(user_id, topic_id, created_at);
             """
         )
         _migrate_schema(conn)

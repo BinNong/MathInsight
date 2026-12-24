@@ -164,6 +164,18 @@ export const classroomApi = {
     return response.data
   },
 
+  async updateAssignment(
+    classId: number | string,
+    assignmentId: number,
+    payload: CreateAssignmentPayload
+  ): Promise<ApiEnvelope<ClassroomAssignment>> {
+    const response = await client.patch(
+      `${API_BASE}/classes/${classId}/assignments/${assignmentId}`,
+      payload
+    )
+    return response.data
+  },
+
   async deleteAssignment(
     classId: number | string,
     assignmentId: number
@@ -171,6 +183,19 @@ export const classroomApi = {
     const response = await client.delete(
       `${API_BASE}/classes/${classId}/assignments/${assignmentId}`
     )
+    return response.data
+  },
+
+  async removeStudent(
+    classId: number | string,
+    userId: number
+  ): Promise<ApiEnvelope<{ id: number; removed: boolean }>> {
+    const response = await client.delete(`${API_BASE}/classes/${classId}/members/${userId}`)
+    return response.data
+  },
+
+  async regenerateJoinCode(classId: number | string): Promise<ApiEnvelope<ClassroomSummary>> {
+    const response = await client.post(`${API_BASE}/classes/${classId}/regenerate-code`)
     return response.data
   },
 

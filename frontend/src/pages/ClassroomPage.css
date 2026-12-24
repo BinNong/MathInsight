@@ -1238,3 +1238,33 @@
     width: 100%;
   }
 }
+
+/* 班级码重置与任务编辑操作 */
+.classroom-code-reset {
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  opacity: 0.72;
+  cursor: pointer;
+}
+
+.classroom-code-reset:hover {
+  opacity: 1;
+}
+
+.classroom-form-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .classroom-assignment-actions {
+    flex-wrap: wrap;
+  }
+}

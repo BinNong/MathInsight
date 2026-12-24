@@ -47,6 +47,10 @@ function readLocalMastery(): MasteryState | null {
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 function safeParse<T>(raw: string | undefined | null): T | null {
   if (!raw) return null
   try {
@@ -137,7 +141,25 @@ export async function pullAndMerge(): Promise<void> {
         ? (remoteProgress.visited as unknown[]).filter((id): id is string => typeof id === 'string')
         : []
       // 近期访问与时间取并集后按时间排序，收藏取并集；
-      // visited 取并集并兼容旧数据（旧版的 recent 也视为访问过），供班级任务完成判定
+      // visited 取并集并兼容旧数据（旧版的 recent 也视为访问过），供班级任务完成判定；
+      // visitedAt 取各模块最近一次访问时间（毫秒），任务按「布置后是否访问」判定完成
+      const mergedVisitedAt: Record<string, number> = {}
+      const mergeVisitedAt = (source: unknown) => {
+        if (!isRecord(source)) return
+        for (const [id, ts] of Object.entries(source)) {
+          if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) continue
+          const prev = mergedVisitedAt[id]
+          if (prev === undefined || ts > prev) mergedVisitedAt[id] = ts
+        }
+      }
+      mergeVisitedAt(localProgress.visitedAt)
+      mergeVisitedAt(remoteProgress.visitedAt)
+      for (const entry of [...localProgress.recent, ...remoteRecent]) {
+        if (!entry || typeof entry.id !== 'string' || typeof entry.visitedAt !== 'number') continue
+        const prev = mergedVisitedAt[entry.id]
+        if (prev === undefined || entry.visitedAt > prev)
+          mergedVisitedAt[entry.id] = entry.visitedAt
+      }
       const mergedProgress = {
         version: LEARNING_PROGRESS_VERSION,
         favorites: Array.from(new Set([...localProgress.favorites, ...remoteFavorites])),
@@ -152,6 +174,7 @@ export async function pullAndMerge(): Promise<void> {
             ...remoteRecent.map((entry) => entry.id),
           ])
         ),
+        visitedAt: mergedVisitedAt,
       }
       importLearningProgress(mergedProgress)
     }

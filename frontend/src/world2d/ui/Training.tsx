@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useWorld2DStore, useMasteryStore, masteryLevel, MASTERY_LABEL } from '../store'
 import { useBackLayer, BACK_PRIORITY } from './back'
 import { useStudyLogStore } from '../../stores/studyLogStore'
+import { recordAttemptEvent } from '../../services/learningEvents'
 import {
   HALLS,
   TOPICS,
@@ -134,6 +135,7 @@ export default function Training() {
     const streak = correct ? s.streak + 1 : 0
     const bestStreak = Math.max(s.bestStreak, streak)
     const grants = record(cur.topic, cur.id, correct, streak)
+    recordAttemptEvent(cur.topic, cur.id, correct, 'world')
     logAnswer(correct)
     setSess({
       ...s,

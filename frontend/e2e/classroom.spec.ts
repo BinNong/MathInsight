@@ -10,6 +10,7 @@ test.describe('班级教学', () => {
     const stamp = Date.now()
     const className = 'E2E 高数班 ' + stamp
     const assignmentTitle = 'E2E 极限任务 ' + stamp
+    const editedTitle = 'E2E 更新任务 ' + stamp
     const studentName = 'e2e_stu_' + stamp
 
     await page.goto('/mathinsight/')
@@ -44,6 +45,22 @@ test.describe('班级教学', () => {
       page.getByText('还没有学生加入，把班级码 ' + joinCode + ' 发给学生即可。')
     ).toBeVisible()
 
+    // 编辑任务标题
+    await page
+      .locator('.classroom-assignment-card')
+      .filter({ hasText: assignmentTitle })
+      .getByRole('button', { name: '编辑' })
+      .click()
+    await expect(page.getByRole('heading', { name: '编辑班级任务' })).toBeVisible()
+    await page.getByLabel('任务标题').fill(editedTitle)
+    await page.getByRole('button', { name: '保存修改' }).click()
+    await expect(
+      page.locator('.classroom-assignment-card').filter({ hasText: editedTitle })
+    ).toBeVisible()
+    await expect(
+      page.locator('.classroom-assignment-card').filter({ hasText: assignmentTitle })
+    ).toHaveCount(0)
+
     // 管理员生成邀请码，学生注册并加入班级
     const inviteResult = await page.evaluate(async () => {
       const response = await fetch('/mathinsight/api/admin/invites', {
@@ -77,7 +94,7 @@ test.describe('班级教学', () => {
       await expect(studentPage.getByText('待完成任务')).toBeVisible()
       const studentCard = studentPage
         .locator('.classroom-task-card')
-        .filter({ hasText: assignmentTitle })
+        .filter({ hasText: editedTitle })
       await expect(studentCard).toBeVisible()
       await expect(studentCard.getByText('正在进行')).toHaveCount(0)
       await expect(studentCard.locator('.classroom-status-badge')).toHaveText('进行中')
@@ -88,11 +105,13 @@ test.describe('班级教学', () => {
         const mastery = JSON.stringify({
           state: { topics: { 'limit-calc': { answered: 3, correct: 3, wrong: [] } } },
         })
+        const visitedAt = Date.now()
         const progress = JSON.stringify({
           version: 1,
           favorites: [],
-          recent: [{ id: 'limit', visitedAt: Date.now() }],
+          recent: [{ id: 'limit', visitedAt }],
           visited: ['limit'],
+          visitedAt: { limit: visitedAt },
         })
         const response = await fetch('/mathinsight/api/auth/progress', {
           method: 'PUT',
@@ -104,7 +123,7 @@ test.describe('班级教学', () => {
       expect(saveStatus).toBe(200)
       await studentPage.getByRole('button', { name: '刷新数据' }).click()
       await expect(
-        studentPage.locator('.classroom-task-card').filter({ hasText: assignmentTitle })
+        studentPage.locator('.classroom-task-card').filter({ hasText: editedTitle })
       ).toContainText('已完成')
       await expect(studentPage.getByText('已作答 3 / 2 题 · 正确率 100%')).toBeVisible()
       await expect(studentPage.getByText('已打开实验模块')).toBeVisible()
@@ -137,18 +156,40 @@ test.describe('班级教学', () => {
     expect(filePath).toBeTruthy()
     const csvText = await fs.readFile(filePath as string, 'utf8')
     expect(csvText).toContain(studentName)
-    expect(csvText).toContain('任务：' + assignmentTitle)
+    expect(csvText).toContain('任务：' + editedTitle)
     expect(csvText).toContain('已完成')
+
+    // 重置班级码：旧码失效、新码展示
+    page.once('dialog', (dialog) => void dialog.accept())
+    await page.getByRole('button', { name: '重置班级码' }).click()
+    await expect(page.locator('.classroom-code-box code')).not.toHaveText(joinCode)
+    const newJoinCode = (await page.locator('.classroom-code-box code').innerText()).trim()
+    expect(newJoinCode).toMatch(/^CL-[A-Z0-9]{6}$/)
+    expect(newJoinCode).not.toBe(joinCode)
 
     // 删除任务
     page.once('dialog', (dialog) => void dialog.accept())
     await page
       .locator('.classroom-assignment-card')
-      .filter({ hasText: assignmentTitle })
+      .filter({ hasText: editedTitle })
       .getByRole('button', { name: '删除' })
       .click()
     await expect(
-      page.locator('.classroom-assignment-card').filter({ hasText: assignmentTitle })
+      page.locator('.classroom-assignment-card').filter({ hasText: editedTitle })
     ).toHaveCount(0)
+
+    // 移除学生
+    const studentRow = page
+      .locator('.classroom-table')
+      .last()
+      .locator('tbody tr')
+      .filter({ hasText: studentName })
+    await expect(studentRow).toBeVisible()
+    page.once('dialog', (dialog) => void dialog.accept())
+    await studentRow.getByRole('button', { name: '移除' }).click()
+    await expect(studentRow).toHaveCount(0)
+    await expect(page.locator('.classroom-stat-card').filter({ hasText: '学生数' })).toContainText(
+      '0'
+    )
   })
 })

@@ -1,6 +1,7 @@
 """班级教学接口测试：班级与权限、任务、学情统计与 CSV 导出。"""
 import json
 import re
+import time
 
 import pytest
 
@@ -363,3 +364,315 @@ class TestAssignmentsAndAnalytics:
         assert header_line.split(',')[-1] == '任务：=SUM(A1)'
         assert classroom_service._csv_safe('=1+1') == "'=1+1"
         assert classroom_service._csv_safe('@cmd') == "'@cmd"
+
+
+class TestBaselineAndGovernance:
+    def _put_progress(self, client, headers, *, mastery_topics, visited_at_ms):
+        response = client.put(
+            '/api/auth/progress',
+            headers=headers,
+            json={
+                'mastery': json.dumps({'state': {'topics': mastery_topics}}),
+                'progress': json.dumps(
+                    {
+                        'version': 1,
+                        'favorites': [],
+                        'recent': [{'id': 'limit', 'visitedAt': visited_at_ms}],
+                        'visited': ['limit'],
+                        'visitedAt': {'limit': visited_at_ms},
+                    }
+                ),
+            },
+        )
+        assert response.status_code == 200, response.get_json()
+        return response
+
+    def test_assignment_baseline_counts_only_work_after_assignment(self, app, client):
+        teacher_headers, _ = _register(app, client, 'teacher3')
+        student_headers, _ = _register(app, client, 'student3')
+        created = _create_class(client, teacher_headers, name='基线测试班')
+        class_id = created['id']
+        assert _join(client, student_headers, created['join_code']).status_code == 200
+
+        # 布置任务前的学习记录：3 题答对 2 题，并访问过 limit（旧时间戳）
+        self._put_progress(
+            client,
+            student_headers,
+            mastery_topics={'limit-calc': {'answered': 3, 'correct': 2, 'wrong': ['lc-3']}},
+            visited_at_ms=1000,
+        )
+
+        assignment = client.post(
+            f'/api/classroom/classes/{class_id}/assignments',
+            headers=teacher_headers,
+            json={
+                'title': '基线任务',
+                'items': [
+                    {'kind': 'topic', 'ref_id': 'limit-calc', 'label': '极限计算', 'target': 2},
+                    {'kind': 'module', 'ref_id': 'limit', 'label': 'ε-δ 极限'},
+                ],
+            },
+        )
+        assert assignment.status_code == 201, assignment.get_json()
+
+        detail = client.get(
+            f'/api/classroom/classes/{class_id}', headers=student_headers
+        ).get_json()['data']['assignments'][0]
+        progress = detail['progress']
+        assert progress['completed'] is False
+        assert progress['items'][0]['value'] == 0
+        assert progress['items'][0]['accuracy'] is None
+        assert progress['items'][0]['completed'] is False
+        assert progress['items'][1]['completed'] is False
+
+        # 布置后新做 1 题（对）：值只算增量，模块在新时间戳访问后完成
+        future_ms = int(time.time() * 1000) + 1500
+        self._put_progress(
+            client,
+            student_headers,
+            mastery_topics={'limit-calc': {'answered': 4, 'correct': 3, 'wrong': []}},
+            visited_at_ms=future_ms,
+        )
+        detail = client.get(
+            f'/api/classroom/classes/{class_id}', headers=student_headers
+        ).get_json()['data']['assignments'][0]['progress']
+        assert detail['items'][0]['value'] == 1
+        assert detail['items'][0]['accuracy'] == 1.0
+        assert detail['items'][0]['completed'] is False
+        assert detail['items'][1]['completed'] is True
+        assert detail['completed'] is False
+
+        # 再做 1 题（错）：累计增量 2 题、对 1 题，达到目标
+        self._put_progress(
+            client,
+            student_headers,
+            mastery_topics={'limit-calc': {'answered': 5, 'correct': 3, 'wrong': ['lc-5']}},
+            visited_at_ms=future_ms,
+        )
+        detail = client.get(
+            f'/api/classroom/classes/{class_id}', headers=student_headers
+        ).get_json()['data']['assignments'][0]['progress']
+        assert detail['items'][0]['value'] == 2
+        assert detail['items'][0]['accuracy'] == 0.5
+        assert detail['items'][0]['completed'] is True
+        assert detail['completed'] is True
+
+        analytics = client.get(
+            f'/api/classroom/classes/{class_id}/analytics', headers=teacher_headers
+        ).get_json()['data']
+        student = analytics['students'][0]
+        assert student['completed_assignments'] == 1
+        # 看板累计作答与热力图仍展示总累计，任务完成判定使用基线增量
+        assert student['answered_total'] == 5
+        cells = analytics['heatmap']['rows'][0]['cells']
+        assert cells['limit-calc'] == {'answered': 5, 'accuracy': 0.6, 'completed': True}
+
+    def test_student_joining_later_gets_baseline_at_join(self, app, client):
+        teacher_headers, _ = _register(app, client, 'teacher4')
+        student_headers, _ = _register(app, client, 'student4')
+        created = _create_class(client, teacher_headers, name='晚加入班')
+        class_id = created['id']
+        code = created['join_code']
+        assert (
+            client.post(
+                f'/api/classroom/classes/{class_id}/assignments',
+                headers=teacher_headers,
+                json={
+                    'title': '入班前练习不算',
+                    'items': [
+                        {'kind': 'topic', 'ref_id': 'limit-calc', 'label': '极限计算', 'target': 1},
+                        {'kind': 'module', 'ref_id': 'limit', 'label': 'ε-δ 极限'},
+                    ],
+                },
+            ).status_code
+            == 201
+        )
+
+        # 学生入班前已经练过 2 题并访问过模块
+        self._put_progress(
+            client,
+            student_headers,
+            mastery_topics={'limit-calc': {'answered': 2, 'correct': 2, 'wrong': []}},
+            visited_at_ms=1000,
+        )
+        assert _join(client, student_headers, code).status_code == 200
+
+        detail = client.get(
+            f'/api/classroom/classes/{class_id}', headers=student_headers
+        ).get_json()['data']['assignments'][0]['progress']
+        assert detail['completed'] is False
+        assert detail['items'][0]['value'] == 0
+        assert detail['items'][0]['completed'] is False
+        assert detail['items'][1]['completed'] is False
+
+        future_ms = int(time.time() * 1000) + 1500
+        self._put_progress(
+            client,
+            student_headers,
+            mastery_topics={'limit-calc': {'answered': 3, 'correct': 3, 'wrong': []}},
+            visited_at_ms=future_ms,
+        )
+        detail = client.get(
+            f'/api/classroom/classes/{class_id}', headers=student_headers
+        ).get_json()['data']['assignments'][0]['progress']
+        assert detail['items'][0]['value'] == 1
+        assert detail['items'][0]['completed'] is True
+        assert detail['items'][1]['completed'] is True
+        assert detail['completed'] is True
+
+    def test_update_assignment_permissions_and_validation(self, app, client):
+        teacher_headers, _ = _register(app, client, 'teacher5')
+        student_headers, _ = _register(app, client, 'student5')
+        created = _create_class(client, teacher_headers, name='编辑任务班')
+        class_id = created['id']
+        code = created['join_code']
+        assert _join(client, student_headers, code).status_code == 200
+        created_assignment = client.post(
+            f'/api/classroom/classes/{class_id}/assignments',
+            headers=teacher_headers,
+            json={
+                'title': '原任务',
+                'description': '原说明',
+                'items': [{'kind': 'module', 'ref_id': 'limit', 'label': 'ε-δ 极限'}],
+            },
+        ).get_json()['data']
+        assignment_id = created_assignment['id']
+        url = f'/api/classroom/classes/{class_id}/assignments/{assignment_id}'
+
+        update_payload = {
+            'title': '更新后的任务',
+            'description': '新说明',
+            'due_at': '2026-12-31T15:59:00.000Z',
+            'items': [
+                {'kind': 'topic', 'ref_id': 'limit-calc', 'label': '极限计算', 'target': 3},
+            ],
+        }
+        assert client.patch(url, headers=student_headers, json=update_payload).status_code == 403
+        assert (
+            client.patch(
+                f'/api/classroom/classes/{class_id}/assignments/99999',
+                headers=teacher_headers,
+                json=update_payload,
+            ).status_code
+            == 404
+        )
+        for bad in (
+            {**update_payload, 'items': []},
+            {**update_payload, 'title': '   '},
+            {**update_payload, 'due_at': 'not-a-date'},
+            {**update_payload, 'items': [{'kind': 'topic', 'ref_id': 'nope', 'label': 'x'}]},
+        ):
+            assert client.patch(url, headers=teacher_headers, json=bad).status_code == 400
+
+        updated = client.patch(url, headers=teacher_headers, json=update_payload)
+        assert updated.status_code == 200, updated.get_json()
+        data = updated.get_json()['data']
+        assert data['id'] == assignment_id
+        assert data['title'] == '更新后的任务'
+        assert data['description'] == '新说明'
+        assert data['due_at'] == '2026-12-31T15:59:00+00:00'
+        assert data['items'] == [
+            {'kind': 'topic', 'ref_id': 'limit-calc', 'label': '极限计算', 'target': 3}
+        ]
+
+        detail = client.get(
+            f'/api/classroom/classes/{class_id}', headers=student_headers
+        ).get_json()['data']['assignments'][0]
+        assert detail['title'] == '更新后的任务'
+        assert detail['progress']['items'][0]['value'] == 0
+
+    def test_regenerate_join_code_and_remove_student(self, app, client):
+        teacher_headers, _ = _register(app, client, 'teacher6')
+        student_headers, student = _register(app, client, 'student6')
+        other_headers, _ = _register(app, client, 'student6b')
+        newcomer_headers, _ = _register(app, client, 'student6c')
+        created = _create_class(client, teacher_headers, name='治理测试班')
+        class_id = created['id']
+        old_code = created['join_code']
+        assert _join(client, student_headers, old_code).status_code == 200
+
+        self._put_progress(
+            client,
+            student_headers,
+            mastery_topics={'limit-calc': {'answered': 2, 'correct': 2, 'wrong': []}},
+            visited_at_ms=1000,
+        )
+        assert (
+            client.post(
+                f'/api/classroom/classes/{class_id}/assignments',
+                headers=teacher_headers,
+                json={
+                    'title': '治理任务',
+                    'items': [
+                        {'kind': 'topic', 'ref_id': 'limit-calc', 'label': '极限计算', 'target': 2}
+                    ],
+                },
+            ).status_code
+            == 201
+        )
+
+        # 重置班级码：权限、旧码失效、新码可加入
+        assert (
+            client.post(
+                f'/api/classroom/classes/{class_id}/regenerate-code', headers=student_headers
+            ).status_code
+            == 403
+        )
+        regen = client.post(
+            f'/api/classroom/classes/{class_id}/regenerate-code', headers=teacher_headers
+        )
+        assert regen.status_code == 200, regen.get_json()
+        new_code = regen.get_json()['data']['join_code']
+        assert re.match(r'^CL-[A-Z0-9]{6}$', new_code)
+        assert new_code != old_code
+        assert _join(client, newcomer_headers, old_code).status_code == 400
+        assert _join(client, newcomer_headers, new_code).status_code == 200
+
+        # 移除学生：权限、列表与访问边界
+        remove_url = f'/api/classroom/classes/{class_id}/members/{student["id"]}'
+        assert client.delete(remove_url, headers=other_headers).status_code == 403
+        assert (
+            client.delete(
+                f'/api/classroom/classes/{class_id}/members/99999', headers=teacher_headers
+            ).status_code
+            == 404
+        )
+        assert (
+            client.delete(
+                f'/api/classroom/classes/{class_id}/members/1', headers=teacher_headers
+            ).status_code
+            == 404
+        )
+        removed = client.delete(remove_url, headers=teacher_headers)
+        assert removed.status_code == 200, removed.get_json()
+        assert removed.get_json()['data'] == {'id': student['id'], 'removed': True}
+        assert (
+            client.get(f'/api/classroom/classes/{class_id}', headers=student_headers).status_code
+            == 403
+        )
+        analytics = client.get(
+            f'/api/classroom/classes/{class_id}/analytics', headers=teacher_headers
+        ).get_json()['data']
+        usernames = [item['username'] for item in analytics['students']]
+        assert 'student6' not in usernames
+        assert 'student6c' in usernames
+        assert (
+            client.delete(remove_url, headers=teacher_headers).status_code == 404
+        )
+
+        # 被移除学生重新加入：基线按重新加入时的进度重新记录
+        self._put_progress(
+            client,
+            student_headers,
+            mastery_topics={'limit-calc': {'answered': 4, 'correct': 4, 'wrong': []}},
+            visited_at_ms=2000,
+        )
+        rejoined = _join(client, student_headers, new_code)
+        assert rejoined.status_code == 200
+        assert rejoined.get_json()['data']['already_member'] is False
+        detail = client.get(
+            f'/api/classroom/classes/{class_id}', headers=student_headers
+        ).get_json()['data']['assignments'][0]
+        assert detail['progress']['items'][0]['value'] == 0
+        assert detail['progress']['items'][0]['completed'] is False
+
