@@ -17,6 +17,7 @@ import { authApi } from './services/api'
 const AuthPage = lazy(() => import('./pages/AuthPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage'))
 const PracticePage = lazy(() => import('./pages/PracticePage'))
+const ClassroomPage = lazy(() => import('./pages/ClassroomPage'))
 
 const Home = lazy(() => import('./pages/Home'))
 const SubjectPage = lazy(() => import('./pages/SubjectPage'))
@@ -84,10 +85,12 @@ function RouteEffects() {
               ? '管理后台'
               : pathname === '/practice'
                 ? '题库练习'
-                : (learningModule?.topicName ??
-                  learningModule?.name ??
-                  subject?.name ??
-                  '页面未找到')
+                : pathname === '/classroom' || pathname.startsWith('/classroom/')
+                  ? '班级教学'
+                  : (learningModule?.topicName ??
+                    learningModule?.name ??
+                    subject?.name ??
+                    '页面未找到')
     document.title = `${title} | MathInsight`
   }, [pathname, learningModule])
 
@@ -225,6 +228,8 @@ function AppRoutes() {
               <Route path="/hotspots" element={<Hotspots />} />
               <Route path="/hotspots/:id" element={<HotspotDetail />} />
               <Route path="/practice" element={<PracticePage />} />
+              <Route path="/classroom" element={<ClassroomPage />} />
+              <Route path="/classroom/:classId" element={<ClassroomPage />} />
               <Route
                 path="/admin"
                 element={

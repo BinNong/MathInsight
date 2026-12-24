@@ -18,6 +18,7 @@ from app.routes.knowledge_graph import knowledge_graph_bp
 from app.routes.hotspots import hotspots_bp
 from app.routes.auth import auth_bp
 from app.routes.admin import admin_bp
+from app.routes.classroom import classroom_bp
 from app.utils.cleanup import cleanup_manim_temp_files, schedule_periodic_cleanup
 from app.utils.response import error_response, SafeJSONProvider
 
@@ -54,6 +55,7 @@ def create_app():
     # Register blueprints
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(admin_bp, url_prefix='/api/admin')
+    app.register_blueprint(classroom_bp, url_prefix='/api/classroom')
     app.register_blueprint(calculus_bp, url_prefix='/api/calculus')
     app.register_blueprint(advanced_bp, url_prefix='/api/advanced')
     app.register_blueprint(linear_algebra_bp, url_prefix='/api/linear-algebra')

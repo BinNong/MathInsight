@@ -125,18 +125,33 @@ export async function pullAndMerge(): Promise<void> {
     const remoteProgress = safeParse<Record<string, unknown>>(cloud.progress)
     if (remoteProgress && remoteProgress.version === LEARNING_PROGRESS_VERSION) {
       const localProgress = getLearningProgress()
-      // 近期访问与时间取并集后按时间排序，收藏取并集
+      const remoteFavorites = Array.isArray(remoteProgress.favorites)
+        ? (remoteProgress.favorites as unknown[]).filter(
+            (id): id is string => typeof id === 'string'
+          )
+        : []
+      const remoteRecent = Array.isArray(remoteProgress.recent)
+        ? (remoteProgress.recent as Array<{ id: string; visitedAt: number }>)
+        : []
+      const remoteVisited = Array.isArray(remoteProgress.visited)
+        ? (remoteProgress.visited as unknown[]).filter((id): id is string => typeof id === 'string')
+        : []
+      // 近期访问与时间取并集后按时间排序，收藏取并集；
+      // visited 取并集并兼容旧数据（旧版的 recent 也视为访问过），供班级任务完成判定
       const mergedProgress = {
         version: LEARNING_PROGRESS_VERSION,
-        favorites: Array.from(
-          new Set([...localProgress.favorites, ...((remoteProgress.favorites as string[]) || [])])
-        ),
-        recent: [
-          ...localProgress.recent,
-          ...((remoteProgress.recent as Array<{ id: string; visitedAt: number }>) || []),
-        ]
+        favorites: Array.from(new Set([...localProgress.favorites, ...remoteFavorites])),
+        recent: [...localProgress.recent, ...remoteRecent]
           .sort((a, b) => b.visitedAt - a.visitedAt)
           .slice(0, 6),
+        visited: Array.from(
+          new Set([
+            ...localProgress.visited,
+            ...remoteVisited,
+            ...localProgress.recent.map((entry) => entry.id),
+            ...remoteRecent.map((entry) => entry.id),
+          ])
+        ),
       }
       importLearningProgress(mergedProgress)
     }

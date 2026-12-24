@@ -39,11 +39,22 @@ test.describe('3D World', () => {
     await expect(page.locator('.world-objective')).toBeVisible()
     await page.waitForFunction(() => window.__world3d, undefined, { timeout: 20000 })
 
-    // 按住 W 应向前移动（不依赖鼠标锁定）
+    // 按住 W 应向前移动（不依赖鼠标锁定）。
+    // 软件渲染首帧可能很慢，用轮询等到确实前进 > 1 再松开按键，避免固定等待时间造成误报。
     const before = await page.evaluate(() => window.__world3d.playerPos())
     await page.keyboard.down('KeyW')
-    await page.waitForTimeout(900)
-    await page.keyboard.up('KeyW')
+    try {
+      await page.waitForFunction(
+        (startZ) => {
+          const pos = window.__world3d?.playerPos()
+          return Boolean(pos && pos.z < startZ - 1)
+        },
+        before.z,
+        { timeout: 8000 }
+      )
+    } finally {
+      await page.keyboard.up('KeyW')
+    }
     const after = await page.evaluate(() => window.__world3d.playerPos())
     expect(after.z).toBeLessThan(before.z - 1)
 

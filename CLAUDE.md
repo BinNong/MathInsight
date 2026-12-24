@@ -68,6 +68,7 @@ frontend/src/
 │   ├── CentralLimitTheorem.tsx  # Central limit theorem simulation
 │   ├── ManimAnimation.tsx       # AI-generated Manim animation
 │   ├── MathSolver.tsx           # AI math problem-solving tutor
+│   ├── ClassroomPage.tsx        # Classroom teaching: classes, assignments, analytics
 │   └── KnowledgeMap.tsx         # Interactive knowledge graph / learning map
 ├── services/          # API calls
 │   ├── api.ts         # Compatibility re-exports
@@ -101,6 +102,7 @@ backend/app/
 ├── routes/
 │   ├── calculus.py         # Calculus API endpoints
 │   ├── linear_algebra.py   # Linear algebra API endpoints
+│   ├── classroom.py        # Classroom, assignments, analytics & CSV endpoints
 │   ├── probability.py      # Probability & statistics endpoints
 │   ├── multivariate.py     # Multivariate calculus endpoints
 │   ├── vector_field.py     # Vector calculus endpoints
@@ -110,6 +112,7 @@ backend/app/
 ├── services/
 │   ├── calculus_service.py
 │   ├── linear_algebra_service.py
+│   ├── classroom_service.py
 │   ├── probability_service.py
 │   ├── multivariate_service.py
 │   ├── vector_field_service.py
@@ -148,6 +151,7 @@ backend/app/
 | M15 | Foundations Subject (functions, trigonometry, exp/log, sequences) | Foundations | ✅ Done |
 | M16 | 600-question bank across 29 topics + shareable experiment state | Learning Hub | ✅ Done |
 | M17 | Animated mathematical specimens on every module card | Learning Hub | ✅ Done |
+| M18 | Classroom teaching: classes, assignments, analytics dashboard & CSV export | Classroom | ✅ Done |
 
 ## API Endpoints
 

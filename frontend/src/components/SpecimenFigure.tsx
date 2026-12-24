@@ -920,6 +920,50 @@ const foundation: Specimen = {
   },
 }
 
+/* ---------- 班级教学：班级学情热力格 ---------- */
+const CLASSROOM_GRID = [0.25, 0.55, 0.82, 0.4, 0.68, 0.95, 0.52, 0.78, 0.36, 0.64, 0.88, 0.72]
+
+const classroom: Specimen = {
+  mode: 'loop',
+  render: () => (
+    <>
+      {CLASSROOM_GRID.map((level, index) => {
+        const col = index % 4
+        const row = Math.floor(index / 4)
+        return (
+          <rect
+            key={index}
+            data-cell={index}
+            className={index % 5 === 0 ? 'sp-accent-fill' : 'sp-band'}
+            opacity={0.25 + level * 0.55}
+            x={40 + col * 22}
+            y={18 + row * 22}
+            width={17}
+            height={17}
+            rx={3}
+          />
+        )
+      })}
+      <line className="sp-rule" x1={28} y1={92} x2={132} y2={92} />
+      <path className="sp-faint" d="M28 92L52 80L76 86L100 62L124 70" />
+      <circle data-pulse className="sp-node sp-node-route" cx={100} cy={62} r={3.4} />
+    </>
+  ),
+  animate: (svg, t) => {
+    const active = Math.floor(t * CLASSROOM_GRID.length) % CLASSROOM_GRID.length
+    CLASSROOM_GRID.forEach((level, index) => {
+      const el = svg.querySelector<SVGRectElement>('[data-cell="' + index + '"]')
+      if (!el) return
+      const lit = index === active
+      el.setAttribute('opacity', lit ? '0.95' : String(0.22 + level * 0.5))
+      el.classList.toggle('sp-accent-fill', lit || index % 5 === 0)
+      el.classList.toggle('sp-band', !lit && index % 5 !== 0)
+    })
+    const pulse = (t * CLASSROOM_GRID.length) % 1
+    set(svg.querySelector('[data-pulse]'), { r: 3 + pulse * 2.2 })
+  },
+}
+
 const SPECIMENS: Record<string, Specimen> = {
   ...SPECIMENS_FOUNDATION,
   ...SPECIMENS_LINEAR_ALGEBRA,
@@ -945,6 +989,7 @@ const SPECIMENS: Record<string, Specimen> = {
   'hypothesis-test': hypothesisTest,
   solver,
   'knowledge-map': knowledgeMap,
+  classroom,
   manim,
   world,
 }

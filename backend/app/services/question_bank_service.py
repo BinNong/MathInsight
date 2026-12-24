@@ -53,6 +53,15 @@ class QuestionBank:
     def size(self) -> int:
         return len(self._questions)
 
+    @property
+    def topic_ids(self) -> set[str]:
+        """题库中出现的全部主题 id（供班级任务校验主题引用）。"""
+        return {
+            str(q['topic'])
+            for q in self._questions
+            if isinstance(q, dict) and q.get('topic')
+        }
+
     def by_topics(self, topics: List[str]) -> List[Dict[str, Any]]:
         wanted = set(topics)
         return [q for q in self._questions if q.get('topic') in wanted]

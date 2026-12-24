@@ -679,6 +679,7 @@ function Home() {
             <div className="home-nav-links">
               <a href="#subjects">学科路径</a>
               <a href="#learning-modules">全部模块</a>
+              <Link to="/classroom">班级教学</Link>
               <Link to="/hotspots">数说热点</Link>
             </div>
             <button

@@ -15,12 +15,15 @@ interface LearningProgress {
   version: number
   recent: RecentModule[]
   favorites: string[]
+  /** 曾经打开过的全部模块（不截断，供班级任务完成判定使用） */
+  visited: string[]
 }
 
 const EMPTY_PROGRESS: LearningProgress = {
   version: LEARNING_PROGRESS_VERSION,
   recent: [],
   favorites: [],
+  visited: [],
 }
 
 const listeners = new Set<() => void>()
@@ -70,10 +73,17 @@ function parseProgress(serialized: string | null): LearningProgress {
       }
     }
 
+    const visited = Array.isArray(value.visited)
+      ? Array.from(new Set(value.visited.filter(isValidModuleId)))
+      : []
+    // 兼容旧数据：只有 recent 没有 visited 时，用最近访问过的模块兜底
+    const mergedVisited = Array.from(new Set([...visited, ...recent.map((entry) => entry.id)]))
+
     return {
       version: LEARNING_PROGRESS_VERSION,
       recent: recent.slice(0, MAX_RECENT_MODULES),
       favorites,
+      visited: mergedVisited,
     }
   } catch {
     return EMPTY_PROGRESS
@@ -134,7 +144,7 @@ function commitProgress(next: LearningProgress) {
   window.dispatchEvent(new Event('mathinsight:progress-changed'))
 }
 
-function recordRecent(moduleId: string) {
+export function recordRecent(moduleId: string) {
   if (!isValidModuleId(moduleId)) return
 
   const current = getSnapshot()
@@ -142,11 +152,14 @@ function recordRecent(moduleId: string) {
     { id: moduleId, visitedAt: Date.now() },
     ...current.recent.filter((entry) => entry.id !== moduleId),
   ].slice(0, MAX_RECENT_MODULES)
+  const visited = current.visited.includes(moduleId)
+    ? current.visited
+    : [...current.visited, moduleId]
 
-  commitProgress({ ...current, recent })
+  commitProgress({ ...current, recent, visited })
 }
 
-function toggleFavorite(moduleId: string) {
+export function toggleFavorite(moduleId: string) {
   if (!isValidModuleId(moduleId)) return
 
   const current = getSnapshot()
@@ -157,7 +170,7 @@ function toggleFavorite(moduleId: string) {
   commitProgress({ ...current, favorites })
 }
 
-function clearProgress() {
+export function clearProgress() {
   snapshot = EMPTY_PROGRESS
   try {
     window.localStorage.removeItem(LEARNING_PROGRESS_STORAGE_KEY)
@@ -193,6 +206,7 @@ export function useLearningProgress() {
   return {
     recent: progress.recent,
     favorites: progress.favorites,
+    visited: progress.visited,
     recordRecent,
     toggleFavorite,
     clearProgress,

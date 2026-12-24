@@ -141,6 +141,25 @@ export type {
 } from './api/solver'
 export { solverApi } from './api/solver'
 
+export type {
+  ClassroomRole,
+  ClassroomItemKind,
+  ClassroomItem,
+  ClassroomItemProgress,
+  AssignmentProgress,
+  ClassroomSummary,
+  ClassroomAssignment,
+  ClassroomDetail,
+  ClassroomStudent,
+  ClassroomAssignmentSummary,
+  HeatmapCell,
+  HeatmapTopic,
+  ClassroomAnalytics,
+  JoinClassResult,
+  CreateAssignmentPayload,
+} from './api/classroom'
+export { classroomApi } from './api/classroom'
+
 export { advancedApi } from './api/advanced'
 export type {
   ODEDirectionFieldRequest,

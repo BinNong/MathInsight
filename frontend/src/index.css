@@ -1122,7 +1122,8 @@ input[type='range']:focus-visible::-moz-range-thumb {
 
 /* 题库与管理后台的页头位于有留白的窄容器里，做成一枚悬浮的墨玉导航牌 */
 .practice-page > .detail-header,
-.admin-page > .detail-header {
+.admin-page > .detail-header,
+.classroom-page > .detail-header {
   top: 12px;
   border: 1px solid rgba(246, 241, 229, 0.14);
   border-radius: 18px;
@@ -1130,7 +1131,8 @@ input[type='range']:focus-visible::-moz-range-thumb {
 }
 
 .practice-page > .detail-header::after,
-.admin-page > .detail-header::after {
+.admin-page > .detail-header::after,
+.classroom-page > .detail-header::after {
   right: 18px;
   bottom: 0;
   left: 18px;

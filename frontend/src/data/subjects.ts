@@ -370,6 +370,16 @@ export const LEARNING_MODULES: readonly LearningModule[] = [
     icon: '⌘',
   },
   {
+    id: 'classroom',
+    path: '/classroom',
+    name: '班级教学',
+    subject: 'general',
+    category: 'tool',
+    description: '创建班级、布置实验与题库任务，自动汇总学情看板并导出 CSV 报告。',
+    keywords: ['班级', '课堂', '教师', '学生', '作业', '任务', '学情', '班级码', 'classroom'],
+    icon: '班',
+  },
+  {
     id: 'manim',
     path: '/manim',
     name: 'Manim 动画生成器',

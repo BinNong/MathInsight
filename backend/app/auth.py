@@ -121,6 +121,40 @@ def init_db() -> None:
                 updated_at  TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users(id)
             );
+
+            CREATE TABLE IF NOT EXISTS classes (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                join_code   TEXT NOT NULL UNIQUE,
+                owner_id    INTEGER NOT NULL,
+                created_at  TEXT NOT NULL,
+                FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS class_members (
+                class_id   INTEGER NOT NULL,
+                user_id    INTEGER NOT NULL,
+                role       TEXT NOT NULL DEFAULT 'student',
+                joined_at  TEXT NOT NULL,
+                PRIMARY KEY (class_id, user_id),
+                FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS class_assignments (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                class_id    INTEGER NOT NULL,
+                title       TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                due_at      TEXT,
+                items       TEXT NOT NULL DEFAULT '[]',
+                created_at  TEXT NOT NULL,
+                FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_class_members_user ON class_members(user_id);
+            CREATE INDEX IF NOT EXISTS idx_class_assignments_class ON class_assignments(class_id);
             """
         )
         _migrate_schema(conn)
